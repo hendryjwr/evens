@@ -5,10 +5,11 @@ Split costs with friends on your phone. No ads, no accounts, works offline.
 - Split equally, by exact amounts, by percent or by shares
 - Set how many people are in from the start; names are optional and friends claim their spot when they join
 - See who has joined and who you're still waiting for
+- Mix currencies in one group, with separate balances for each, or convert at a rate you type in
 - Simplifies who pays who, so debts that cancel out disappear
 - Share a group with a link; everyone sees changes within about 10 seconds
 - Edit or delete anything, record payments, download a CSV
-- Installs to the home screen, with a dark mode
+- Installs to the home screen
 
 GitHub Pages hosts the app. A free Supabase database passes changes between phones.
 Without the database the app still works, but only on one phone.
@@ -47,7 +48,9 @@ Create a group, tap **Invite** and send the link. To install it, open the link, 
   browser clears its storage.
 - **You run the database,** so you can see every group's data in Supabase.
 - **If two people edit the same expense at once,** the later edit wins.
-- **Each group uses one currency.** Evens records payments but doesn't move money.
+- **Currencies stay separate** until someone taps **Convert a currency** in Balances and types an exchange rate.
+  You pick which entries it covers and whether new ones use the rate too. Original amounts are kept and it can be undone.
+- **Evens records payments** but doesn't move money.
 - **Quiet spells.** Supabase pauses unused free projects. `keep-awake.yml` prevents that, but GitHub turns
   scheduled workflows off after 60 days without a commit in a public repository. If sync stops, press Restore in
   Supabase and re-enable the workflow under Actions. Phones keep their data and catch up by themselves.

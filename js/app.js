@@ -1,5 +1,6 @@
 import * as store from './store.js';
-import { format, toInput, parseDecimal, computeSplit, balances, settlements, digitsFor } from './money.js';
+import * as motion from './motion.js';
+import { format, toInput, parseDecimal, computeSplit, balances, balancesByCurrency, countedEntries, convert, parseRate, settlements, digitsFor } from './money.js';
 
 const app = document.getElementById('app');
 const toastEl = document.getElementById('toast');
@@ -30,14 +31,25 @@ let toastTimer;
 function toast(message, action) {
   clearTimeout(toastTimer);
   const button = action && h('button', { type: 'button', onclick: () => { toastEl.replaceChildren(); action.run(); } }, action.label);
-  toastEl.replaceChildren(h('div', { class: 'toast' }, h('span', null, message), button));
-  toastTimer = setTimeout(() => toastEl.replaceChildren(), action ? 7000 : 3000);
+  const box = h('div', { class: 'toast' }, h('span', null, message), button);
+  toastEl.replaceChildren(box);
+  motion.rise(box);
+  toastTimer = setTimeout(() => motion.leave(box, () => box.remove()), action ? 7000 : 3000);
 }
 
 const nameOf = (g, id) => (id === g.me ? 'You' : g.records[id]?.name || 'Someone');
 const midName = (g, id) => (id === g.me ? 'you' : nameOf(g, id));
 const metaOf = (g) => g.records.meta;
-const netOf = (g) => balances(Object.values(g.records));
+const netsOf = (g) => balancesByCurrency(Object.values(g.records), metaOf(g).currency);
+const countedOf = (g) => countedEntries(Object.values(g.records), metaOf(g).currency);
+const currencyOf = (g, r) => r.currency || metaOf(g).currency;
+// What you owe or are owed, one entry per currency that isn't settled.
+const mineOf = (g) => netsOf(g).map(([c, net]) => [c, net[g.me] || 0]).filter(([, v]) => v);
+const moodOf = (mine) => (mine.length && mine.every(([, v]) => v > 0) ? 'plus' : mine.length && mine.every(([, v]) => v < 0) ? 'minus' : 'even');
+const standings = (key, mine, owed, owe, evenLabel) => (mine.length
+  ? h('div', { class: mine.length > 1 ? 'standings multi' : 'standings' }, mine.map(([c, v]) => h('p', { class: 'standing' }, h('span', null, v > 0 ? owed : owe),
+    h('strong', { class: format(Math.abs(v), c).length > 9 ? 'long' : null, 'data-count': `${key} ${c}`, 'data-value': v, 'data-currency': c }, format(Math.abs(v), c)))))
+  : h('p', { class: 'standing' }, h('span', null, evenLabel), h('strong', null, 'All even')));
 // Named people first, then unnamed spots ("Person 4") in number order.
 const byName = (a, b) => Boolean(a.open) - Boolean(b.open) || a.name.localeCompare(b.name, undefined, { numeric: true });
 const membersOf = (g) => store.records(g, 'member').sort((a, b) => (b.id === g.me) - (a.id === g.me) || byName(a, b));
@@ -108,10 +120,14 @@ addEventListener('hashchange', () => {
   const path = current();
   scrolls[trail.at(-1)] = scrollY;
   let back = false;
+  const from = trail.at(-1);
+  const swapped = replacing;
   if (replacing) trail[trail.length - 1] = path;
   else if (trail.at(-2) === path) { trail.pop(); back = true; } else trail.push(path);
   replacing = false;
-  render();
+  // Expenses and Balances sit side by side, so only the part below the switch moves.
+  const tabs = swapped && from.replace(/\/balances$/, '') === path.replace(/\/balances$/, '');
+  render(tabs ? { tab: path.endsWith('/balances') ? 1 : -1 } : { way: back || swapped ? -1 : 1 });
   scrollTo(0, back ? scrolls[path] || 0 : 0);
 });
 
@@ -130,6 +146,8 @@ function icon(path) {
 const ICONS = {
   back: 'M15 5l-7 7 7 7',
   arrow: 'M5 12h14M13 6l6 6-6 6',
+  down: 'M7 10l5 5 5-5',
+  swap: 'M7 4v14M3.5 14.5L7 18l3.5-3.5M17 20V6M13.5 9.5L17 6l3.5 3.5',
   gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 4.5v5M8 14.5v5',
 };
 
@@ -187,13 +205,43 @@ function payerPicker(g, ids, value, name, label) {
   return { el, settleName };
 }
 
-function amountField(g, value, oninput) {
-  const { currency } = metaOf(g);
-  const symbol = new Intl.NumberFormat(undefined, { style: 'currency', currency, currencyDisplay: 'narrowSymbol' })
-    .formatToParts(0).find((p) => p.type === 'currency').value;
-  const digits = digitsFor(currency);
-  return h('label', { class: 'amount' }, h('span', { 'aria-hidden': 'true' }, symbol),
-    h('input', { name: 'amount', 'aria-label': `Amount in ${currency}`, inputmode: digits ? 'decimal' : 'numeric', autocomplete: 'off', placeholder: digits ? '0.00' : '0', value, oninput }));
+const CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'NZD', 'JPY', 'CHF', 'SEK', 'NOK', 'DKK', 'INR', 'SGD', 'HKD', 'MXN', 'BRL', 'ZAR', 'THB', 'KRW', 'CNY', 'PLN', 'CZK', 'IDR', 'PHP', 'MYR', 'VND', 'TRY', 'AED', 'ILS', 'COP'];
+const currencyNames = new Intl.DisplayNames(undefined, { type: 'currency' });
+const currencyName = (c) => currencyNames.of(c);
+
+// The big amount box, with a currency menu that lists the group's own currencies first.
+function amountField(g, rec, onchange) {
+  const main = metaOf(g).currency;
+  const start = currencyOf(g, rec);
+  const used = [...new Set([main, start, ...['expense', 'payment'].flatMap((kind) => store.records(g, kind)).map((r) => currencyOf(g, r))])];
+  const option = (c) => h('option', { value: c, selected: c === start }, `${c} · ${currencyName(c)}`);
+  const code = h('span', { 'aria-hidden': 'true' });
+  const note = h('p', { class: 'counts' });
+  const input = h('input', { name: 'amount', autocomplete: 'off', oninput: () => { show(); onchange?.(); }, value: rec.amount ? toInput(rec.amount, digitsFor(start)) : '' });
+  const select = h('select', { 'aria-label': 'Currency', onchange: () => { show(); onchange?.(); } },
+    h('optgroup', { label: 'In this group' }, used.map(option)),
+    h('optgroup', { label: 'Other currencies' }, CURRENCIES.filter((c) => !used.includes(c)).map(option)));
+  const digits = () => digitsFor(select.value);
+  const show = () => {
+    code.textContent = select.value;
+    input.setAttribute('aria-label', `Amount in ${currencyName(select.value)}`);
+    input.inputMode = digits() ? 'decimal' : 'numeric';
+    input.placeholder = digits() ? '0.00' : '0';
+    // Say so when a conversion will change how this counts.
+    const amount = parseDecimal(input.value, digits()) || 0;
+    const others = Object.values(store.getGroup(g.id).records).filter((r) => r.kind === 'conversion');
+    const [counted] = countedEntries([...others, { id: rec.id || '', kind: 'payment', amount, currency: select.value }], main);
+    note.textContent = counted.via.length ? `Counts as ${amount ? format(counted.amount, counted.currency) : counted.currency} · ${counted.via.map(rateText).join(', ')}` : '';
+  };
+  show();
+  return {
+    el: h('div', { class: 'amount' }, h('span', { class: 'currency' }, code, icon(ICONS.down), select), h('label', null, input), note),
+    input,
+    currency: () => select.value,
+    value: () => parseDecimal(input.value, digits()),
+    problem: () => (input.value.trim() && !digits() ? `${currencyName(select.value)} amounts are whole numbers` : 'Enter an amount'),
+    tag: () => (select.value === main ? {} : { currency: select.value }),
+  };
 }
 
 async function share(g) {
@@ -210,8 +258,7 @@ function home() {
   const groups = store.allGroups().sort((a, b) => metaOf(a).name.localeCompare(metaOf(b).name));
   const totals = {};
   for (const g of groups) {
-    const c = metaOf(g).currency;
-    totals[c] = (totals[c] || 0) + (netOf(g)[g.me] || 0);
+    for (const [c, v] of mineOf(g)) totals[c] = (totals[c] || 0) + v;
   }
   const open = Object.entries(totals).filter(([, v]) => v);
 
@@ -224,33 +271,29 @@ function home() {
       h('a', { class: 'btn primary', href: '#/new' }, 'Start a group'),
       h('a', { class: 'btn', href: '#/join' }, 'Join with a link'));
   }
-  const mood = !open.length ? 'even' : open.every(([, v]) => v > 0) ? 'plus' : open.every(([, v]) => v < 0) ? 'minus' : 'even';
   return h('div', { class: 'screen' },
-    h('section', { class: `hero ${mood}` },
+    h('section', { class: `hero ${moodOf(open)}` },
       h('header', { class: 'homehead' }, h('h1', null, 'Evens'), h('a', { class: 'textbtn', href: '#/join' }, 'Join with a link')),
-      open.length
-        ? open.map(([c, v]) => h('p', { class: 'standing' }, h('span', null, v > 0 ? 'Overall, you’re owed' : 'Overall, you owe'), h('strong', null, format(Math.abs(v), c))))
-        : h('p', { class: 'standing' }, h('span', null, 'Across all your groups'), h('strong', null, 'All even'))),
+      standings('all', open, 'Overall, you’re owed', 'Overall, you owe', 'Across all your groups')),
     h('h2', null, 'Groups'),
     h('ul', { class: 'cards' }, groups.map((g) => {
-      const v = netOf(g)[g.me] || 0;
+      const mine = mineOf(g);
       const people = membersOf(g);
       return h('li', null, h('a', { class: 'row', href: `#/g/${g.id}` },
         h('span', { class: 'grow' }, h('b', null, metaOf(g).name),
           h('span', { class: 'stackd' }, people.slice(0, 5).map((m) => avatar(g, m.id)), people.length > 5 && h('small', null, `+${people.length - 5}`))),
-        h('span', { class: `side ${tone(v)}` }, v ? [h('small', null, v > 0 ? 'you’re owed' : 'you owe'), h('b', null, format(Math.abs(v), metaOf(g).currency))] : h('small', null, 'all even'))));
+        h('span', { class: 'side' }, mine.length ? mine.map(([c, v]) => h('span', { class: tone(v) }, h('small', null, v > 0 ? 'you’re owed ' : 'you owe '), h('b', null, format(Math.abs(v), c)))) : h('small', null, 'all even'))));
     })),
     h('div', { class: 'dock' }, h('a', { class: 'btn primary', href: '#/new' }, 'New group')));
 }
 
 /* ---------- new group / join ---------- */
 
-const CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'NZD', 'JPY', 'CHF', 'SEK', 'NOK', 'DKK', 'INR', 'SGD', 'HKD', 'MXN', 'BRL', 'ZAR', 'THB', 'KRW', 'CNY', 'PLN', 'CZK', 'IDR', 'PHP', 'MYR', 'VND', 'TRY', 'AED', 'ILS', 'COP'];
+
 
 const MAX_PEOPLE = 50;
 
 function newGroup() {
-  const names = new Intl.DisplayNames(undefined, { type: 'currency' });
   const others = h('div', { class: 'stack' });
   const headcount = h('output', { class: 'count', 'aria-live': 'polite' });
   const inputs = [];
@@ -288,7 +331,8 @@ function newGroup() {
   },
   topbar('New group', '/'),
   field('Group name', h('input', { name: 'name', maxlength: 80, required: true, autocomplete: 'off', placeholder: 'Lisbon trip' })),
-  field('Currency', h('select', { name: 'currency' }, CURRENCIES.map((c) => h('option', { value: c, selected: c === last }, `${c} · ${names.of(c)}`)))),
+  field('Main currency', h('select', { name: 'currency' }, CURRENCIES.map((c) => h('option', { value: c, selected: c === last }, `${c} · ${currencyName(c)}`))),
+    'New expenses start in this. You can switch any of them to another currency.'),
   field('Your name', h('input', { name: 'me', maxlength: 40, required: true, autocomplete: 'given-name' })),
   h('div', { class: 'counter', role: 'group', 'aria-label': 'How many people, including you' },
     h('span', { class: 'grow' }, h('b', null, 'How many people?'), h('small', null, 'Including you')), fewer, headcount, more),
@@ -405,92 +449,111 @@ function addMember(g, raw) {
 
 /* ---------- group ---------- */
 
+const payLink = (g, p) => `#/g/${g.id}/pay/${p.from}/${p.to}/${p.amount}/${p.currency}`;
+
 function groupScreen(g, tab) {
-  const { name, currency } = metaOf(g);
-  const net = netOf(g);
-  const mine = net[g.me] || 0;
+  const { name } = metaOf(g);
+  const nets = netsOf(g);
+  const mine = mineOf(g);
   const path = `/g/${g.id}`;
-  const money = (v) => format(v, currency);
-  const plan = settlements(net);
+  const plan = nets.flatMap(([currency, net]) => settlements(net).map((p) => ({ ...p, currency })));
   const state = store.statusOf(g.id);
   const note = !store.syncEnabled ? 'Saved on this phone only'
     : state === 'offline' ? 'Offline. Changes will sync when you’re back.'
       : state === 'error' ? 'Couldn’t sync. Your changes are safe here and will be retried.' : null;
 
-  const lines = plan.filter((p) => p.from === g.me || p.to === g.me);
+  // What you need to pay comes first. The Balances tab has the full list, so it isn't repeated there.
+  const lines = tab === 'balances' ? [] : plan.filter((p) => p.from === g.me || p.to === g.me).sort((a, b) => (b.from === g.me) - (a.from === g.me));
+  const top = lines.length > 4 ? lines.slice(0, 3) : lines;
   return h('div', { class: 'screen' },
-    h('section', { class: `hero ${tone(mine)}` },
+    h('section', { class: `hero ${moodOf(mine)}` },
       topbar(name, '/',
         store.syncEnabled && h('button', { class: 'textbtn', type: 'button', onclick: () => share(g) }, 'Invite'),
         h('a', { class: 'iconbtn', href: `#${path}/settings`, 'aria-label': 'Group settings' }, icon(ICONS.gear))),
-      h('p', { class: 'standing' }, h('span', null, mine > 0 ? 'You’re owed' : mine < 0 ? 'You owe' : 'Your balance'),
-        h('strong', null, mine ? money(Math.abs(mine)) : 'All even')),
-      lines.length > 0 && h('ul', { class: 'mine' }, lines.map((p) => {
+      standings(g.id, mine, 'You’re owed', 'You owe', 'Your balance'),
+      lines.length > 0 && h('ul', { class: 'mine' }, top.map((p) => {
         const other = p.from === g.me ? p.to : p.from;
-        return h('li', null, h('a', { href: `#${path}/pay/${p.from}/${p.to}/${p.amount}` }, avatar(g, other),
-          h('span', { class: 'grow' }, p.from === g.me ? `Pay ${nameOf(g, other)}` : `${nameOf(g, other)} pays you`), h('b', null, money(p.amount)), h('span', { class: 'settle' }, 'Settle')));
+        return h('li', null, h('a', { href: payLink(g, p) }, avatar(g, other),
+          h('span', { class: 'grow' }, p.from === g.me ? `Pay ${nameOf(g, other)}` : `${nameOf(g, other)} pays you`), h('b', null, format(p.amount, p.currency)), h('span', { class: 'settle' }, 'Settle')));
       })),
+      top.length < lines.length && h('button', { class: 'textbtn', type: 'button', onclick: () => swap(`${path}/balances`) }, `See all ${lines.length}`),
       joinSummary(g) && h('p', { class: 'note' }, joinSummary(g)),
       note && h('p', { class: 'note' }, note)),
     segmented('View', [['expenses', 'Expenses'], ['balances', 'Balances']], tab, (v) => swap(v === 'balances' ? `${path}/balances` : path)),
-    tab === 'balances' ? balancesTab(g, net, plan, money) : expensesTab(g, money),
+    tab === 'balances' ? balancesTab(g, nets, plan) : expensesTab(g),
     h('div', { class: 'dock' }, h('a', { class: 'btn primary', href: `#${path}/add` }, 'Add expense')));
 }
 
-function expensesTab(g, money) {
-  const items = [...store.records(g, 'expense'), ...store.records(g, 'payment')]
+function expensesTab(g) {
+  const items = [...countedOf(g), ...store.records(g, 'conversion')]
     .sort((a, b) => b.date.localeCompare(a.date) || b.t - a.t);
   if (!items.length) return h('p', { class: 'empty' }, 'Nothing here yet. Add the first thing someone paid for.');
   const days = Map.groupBy ? Map.groupBy(items, (r) => r.date) : items.reduce((m, r) => m.set(r.date, [...(m.get(r.date) || []), r]), new Map());
   return h('div', { class: 'days' }, [...days].map(([date, list]) => h('section', null,
     h('h2', { class: 'daylabel' }, dayLabel(date)),
     h('ul', { class: 'list' }, list.map((r) => {
+      if (r.kind === 'conversion') {
+        const n = items.filter((x) => x.via?.some((rule) => rule.id === r.id)).length;
+        return h('li', { 'data-id': r.id }, h('a', { class: 'row', href: `#/g/${g.id}/e/${r.id}` }, h('span', { class: 'avatar swap', 'aria-hidden': 'true' }, icon(ICONS.swap)),
+          h('span', { class: 'grow' }, h('b', null, `${r.from} converted to ${r.to}`), h('small', null, rateText(r))),
+          h('span', { class: 'side even' }, h('small', null, entryCount(n)), r.future && h('small', null, '+ new ones'))));
+      }
       let title; let sub; let side;
+      const money = (v) => format(v, r.currency);
+      const original = g.records[r.id]; // what was typed in, before any conversion
+      const typed = format(original.amount, currencyOf(g, original));
       if (r.kind === 'payment') {
         title = `${nameOf(g, r.from)} paid ${midName(g, r.to)}`;
-        sub = 'Payment';
+        sub = r.via.length ? `Payment of ${typed}` : 'Payment';
         side = h('span', { class: 'side even' }, h('b', null, money(r.amount)));
       } else {
         title = r.title;
-        sub = `${nameOf(g, r.payer)} paid ${money(r.amount)}`;
+        sub = `${nameOf(g, r.payer)} paid ${typed}${r.via.length ? ` (${money(r.amount)})` : ''}`;
         const v = (r.payer === g.me ? r.amount : 0) - (r.shares[g.me] || 0);
         side = h('span', { class: `side ${tone(v)}` }, v
           ? [h('small', null, v > 0 ? 'you lent' : 'you borrowed'), h('b', null, money(Math.abs(v)))]
           : h('small', null, r.shares[g.me] ? 'just you' : 'not involved'));
       }
-      return h('li', null, h('a', { class: `row ${r.kind}`, href: `#/g/${g.id}/e/${r.id}` }, avatar(g, r.payer || r.from),
+      return h('li', { 'data-id': r.id }, h('a', { class: `row ${r.kind}`, href: `#/g/${g.id}/e/${r.id}` }, avatar(g, r.payer || r.from),
         h('span', { class: 'grow' }, h('b', null, title), h('small', null, sub)), side));
     })))));
 }
 
-function balancesTab(g, net, plan, money) {
+function balanceList(g, currency, net, labels) {
   const everyone = Object.keys(net).filter((id) => net[id] || !g.records[id]?.deleted)
     .sort((a, b) => net[b] - net[a] || nameOf(g, a).localeCompare(nameOf(g, b)));
-  const everyoneIn = membersOf(g).every((m) => hasJoined(g, m));
   const most = Math.max(1, ...Object.values(net).map(Math.abs));
+  return h('ul', { class: 'list' }, everyone.map((id) => {
+    const v = net[id];
+    const bar = h('i', { class: tone(v) });
+    bar.style.width = `${(Math.abs(v) / most) * 50}%`;
+    const m = g.records[id];
+    const label = labels && m && !m.deleted;
+    return h('li', { class: 'row' }, avatar(g, id, label && !hasJoined(g, m)),
+      h('span', { class: 'grow' },
+        h('span', { class: 'line' }, h('b', null, nameOf(g, id)),
+          h('span', { class: tone(v) }, v ? `${v > 0 ? (id === g.me ? 'are owed' : 'is owed') : (id === g.me ? 'owe' : 'owes')} ${format(Math.abs(v), currency)}` : 'even')),
+        h('span', { class: 'axis', 'aria-hidden': 'true' }, bar), label && joinLabel(g, m)));
+  }));
+}
+
+function balancesTab(g, nets, plan) {
+  const everyoneIn = membersOf(g).every((m) => hasJoined(g, m));
+  const open = nets.filter(([, net]) => Object.values(net).some(Boolean));
+  const shown = open.length ? open : nets.slice(0, 1);
   return h('div', null,
     h('h2', null, 'Who pays who'),
     plan.length ? [
       h('ul', { class: 'list' }, plan.map((p) => h('li', { class: 'row' },
         h('span', { class: 'flow' }, avatar(g, p.from), icon(ICONS.arrow), avatar(g, p.to)),
-        h('span', { class: 'grow' }, h('b', null, `${nameOf(g, p.from)} ${p.from === g.me ? 'pay' : 'pays'} ${midName(g, p.to)}`), h('span', { class: 'sum' }, money(p.amount))),
-        h('a', { class: 'btn small', href: `#/g/${g.id}/pay/${p.from}/${p.to}/${p.amount}` }, 'Settle')))),
-      h('p', { class: 'hint' }, 'Debts are simplified: ones that cancel out are removed, so there are fewer payments to make.'),
+        h('span', { class: 'grow' }, h('b', null, `${nameOf(g, p.from)} ${p.from === g.me ? 'pay' : 'pays'} ${midName(g, p.to)}`), h('span', { class: 'sum' }, format(p.amount, p.currency))),
+        h('a', { class: 'btn small', href: payLink(g, p) }, 'Settle')))),
+      h('p', { class: 'hint' }, `Debts are simplified: ones that cancel out are removed, so there are fewer payments to make.${nets.length > 1 ? ' Each currency is settled on its own.' : ''}`),
     ] : h('p', { class: 'empty' }, 'Everyone’s even. Nothing to pay.'),
-    h('h2', null, 'Balances'),
-    h('ul', { class: 'list' }, everyone.map((id) => {
-      const v = net[id];
-      const bar = h('i', { class: tone(v) });
-      bar.style.width = `${(Math.abs(v) / most) * 50}%`;
-      const m = g.records[id];
-      const label = store.syncEnabled && !everyoneIn && m && !m.deleted;
-      return h('li', { class: 'row' }, avatar(g, id, label && !hasJoined(g, m)),
-        h('span', { class: 'grow' },
-          h('span', { class: 'line' }, h('b', null, nameOf(g, id)),
-            h('span', { class: tone(v) }, v ? `${v > 0 ? (id === g.me ? 'are owed' : 'is owed') : (id === g.me ? 'owe' : 'owes')} ${money(Math.abs(v))}` : 'even')),
-          h('span', { class: 'axis', 'aria-hidden': 'true' }, bar), label && joinLabel(g, m)));
-    })),
-    h('p', null, h('a', { class: 'textbtn', href: `#/g/${g.id}/pay` }, 'Record a different payment')));
+    shown.map(([c, net], i) => [h('h2', null, shown.length > 1 ? `Balances · ${currencyName(c)}` : 'Balances'),
+      balanceList(g, c, net, i === 0 && store.syncEnabled && !everyoneIn)]),
+    h('p', null, h('a', { class: 'textbtn', href: `#/g/${g.id}/pay` }, 'Record a different payment')),
+    countedOf(g).length > 0 && h('p', null, h('a', { class: 'textbtn', href: `#/g/${g.id}/convert` }, 'Convert a currency')));
 }
 
 /* ---------- expense form ---------- */
@@ -502,8 +565,7 @@ function removeWithUndo(g, rec, label) {
 }
 
 function expenseForm(g, rec) {
-  const { currency } = metaOf(g);
-  const digits = digitsFor(currency);
+  const startDigits = digitsFor(currencyOf(g, rec || {}));
   const id = rec?.id || store.randomId(9);
   // Someone removed from the group still appears on expenses they were part of.
   const ids = [...new Set([...membersOf(g).map((m) => m.id), ...(rec ? [rec.payer, ...Object.keys(rec.shares)] : [])])];
@@ -513,21 +575,21 @@ function expenseForm(g, rec) {
     typed.equal[m] = rec ? Boolean(rec.shares[m]) : true;
     typed.amount[m] = ''; typed.percent[m] = ''; typed.shares[m] = '1';
   }
-  if (rec && mode === 'amount') for (const m of ids) typed.amount[m] = rec.shares[m] ? toInput(rec.shares[m], digits) : '';
+  if (rec && mode === 'amount') for (const m of ids) typed.amount[m] = rec.shares[m] ? toInput(rec.shares[m], startDigits) : '';
   if (rec && (mode === 'percent' || mode === 'shares')) for (const m of ids) typed[mode][m] = typeof rec.inputs?.[m] === 'string' ? rec.inputs[m] : '';
 
-  const amount = amountField(g, rec ? toInput(rec.amount, digits) : '', () => refresh());
-  const amountInput = amount.querySelector('input');
+  const amount = amountField(g, rec || {}, () => refresh());
   const payer = payerPicker(g, ids, rec?.payer || g.me, 'payer', 'Paid by');
   const list = h('ul', { class: 'list split' });
   const status = h('p', { class: 'splitstatus', role: 'status' });
   const cells = {};
 
-  const total = () => parseDecimal(amountInput.value, digits);
-  const result = () => computeSplit(mode, total() || 0, typed[mode], digits, id);
+  const total = () => amount.value();
+  const result = () => computeSplit(mode, total() || 0, typed[mode], digitsFor(amount.currency()), id);
 
   function refresh() {
     const r = result();
+    const currency = amount.currency();
     for (const m of ids) cells[m].textContent = r.shares && total() ? format(r.shares[m] || 0, currency) : '';
     const left = r.left && (mode === 'percent' ? `${Math.abs(r.left) / 100}%` : format(Math.abs(r.left), currency));
     status.textContent = !total() ? '' : r.error || (left ? `${left} ${r.left > 0 ? 'left to assign' : 'too much'}` : '');
@@ -553,20 +615,20 @@ function expenseForm(g, rec) {
       e.preventDefault();
       const data = new FormData(e.target);
       const title = data.get('title').trim();
-      if (!total()) { amountInput.focus(); return toast('Enter an amount'); }
+      if (!total()) { amount.input.focus(); return toast(amount.problem()); }
       if (!title) { e.target.elements.title.focus(); return toast('What was it for?'); }
       if (!data.get('date')) return toast('Pick a date');
       const r = result();
       if (!r.shares) return toast(r.error || status.textContent);
       if (!payer.settleName()) return;
-      const next = { id, kind: 'expense', title, amount: total(), payer: data.get('payer'), date: data.get('date'), mode, shares: r.shares };
+      const next = { id, kind: 'expense', title, amount: total(), payer: data.get('payer'), date: data.get('date'), mode, shares: r.shares, ...amount.tag() };
       if (mode === 'percent' || mode === 'shares') next.inputs = Object.fromEntries(Object.entries(typed[mode]).filter(([, v]) => v !== ''));
       store.put(g.id, next);
       up(`/g/${g.id}`);
     },
   },
   topbar(rec ? 'Edit expense' : 'Add expense', `/g/${g.id}`),
-  amount,
+  amount.el,
   field('What for?', h('input', { name: 'title', maxlength: 100, autocomplete: 'off', placeholder: 'Dinner', value: rec?.title || '' })),
   field('Date', h('input', { type: 'date', name: 'date', value: rec?.date || today() })),
   payer.el,
@@ -580,29 +642,28 @@ function expenseForm(g, rec) {
 /* ---------- payment form ---------- */
 
 function paymentForm(g, rec, preset = {}) {
-  const digits = digitsFor(metaOf(g).currency);
   const start = rec || preset;
   const ids = [...new Set([...membersOf(g).map((m) => m.id), start.from, start.to].filter((m) => g.records[m]))];
   const from = start.from || g.me;
   const to = start.to || ids.find((m) => m !== from);
   const payer = payerPicker(g, ids, from, 'from', 'Who paid');
-  const amount = amountField(g, start.amount ? toInput(start.amount, digits) : '');
+  const amount = amountField(g, start);
   return h('form', {
     class: 'screen', onsubmit: (e) => {
       e.preventDefault();
       const data = new FormData(e.target);
-      const value = parseDecimal(data.get('amount'), digits);
-      if (!value) return toast('Enter an amount');
+      const value = amount.value();
+      if (!value) return toast(amount.problem());
       if (data.get('from') === data.get('to')) return toast('Pick two different people');
       if (!data.get('date')) return toast('Pick a date');
       if (!payer.settleName()) return;
-      store.put(g.id, { id: rec?.id || store.randomId(9), kind: 'payment', from: data.get('from'), to: data.get('to'), amount: value, date: data.get('date') });
+      store.put(g.id, { id: rec?.id || store.randomId(9), kind: 'payment', from: data.get('from'), to: data.get('to'), amount: value, date: data.get('date'), ...amount.tag() });
       up(`/g/${g.id}`);
       toast('Payment recorded');
     },
   },
   topbar(rec ? 'Edit payment' : 'Record a payment', `/g/${g.id}`),
-  amount,
+  amount.el,
   payer.el,
   personPicker(g, ids, to, 'to', 'Paid to'),
   field('Date', h('input', { type: 'date', name: 'date', value: start.date || today() })),
@@ -611,21 +672,147 @@ function paymentForm(g, rec, preset = {}) {
   h('div', { class: 'dock' }, h('button', { class: 'btn primary' }, rec ? 'Save changes' : 'Record payment')));
 }
 
+/* ---------- currency conversion ---------- */
+
+const rateText = (r) => `1 ${r.base} = ${r.rate} ${r.base === r.from ? r.to : r.from}`;
+
+const entryCount = (n) => `${n} ${n === 1 ? 'entry' : 'entries'}`;
+const entryTitle = (g, r) => (r.kind === 'payment' ? `${nameOf(g, r.from)} paid ${midName(g, r.to)}` : r.title);
+const newestFirst = (a, b) => b.date.localeCompare(a.date) || b.t - a.t;
+
+function convertForm(g) {
+  const main = metaOf(g).currency;
+  const entries = countedOf(g).sort(newestFirst);
+  if (!entries.length) {
+    return h('div', { class: 'screen' }, topbar('Convert a currency', `/g/${g.id}`), h('p', { class: 'empty' }, 'Add an expense first, then you can convert it.'));
+  }
+  const present = [...new Set(entries.map((r) => r.currency))];
+  const all = [...new Set([main, ...present, ...CURRENCIES])];
+  const option = (picked) => (c) => h('option', { value: c, selected: c === picked }, `${c} · ${currencyName(c)}`);
+  const first = present.find((c) => c !== main) || main;
+  const from = h('select', { onchange: () => { if (to.value === from.value) to.value = all.find((c) => c !== from.value); reset(); } }, present.map(option(first)));
+  const to = h('select', { onchange: () => { if (to.value === from.value) { toast('Pick two different currencies'); to.value = all.find((c) => c !== from.value); } reset(); } },
+    all.map(option(all.find((c) => c !== first))));
+  let baseIsFrom = true;
+  const left = h('span', { class: 'ratecode' });
+  const right = h('span', { class: 'ratecode' });
+  const rate = h('input', { inputmode: 'decimal', autocomplete: 'off', placeholder: 'Rate', oninput: () => refresh() });
+  const problem = h('p', { class: 'splitstatus', role: 'status' });
+  const list = h('ul', { class: 'list' });
+  const toggle = h('button', { class: 'textbtn', type: 'button', onclick: () => {
+    const on = picked.size < candidates.length;
+    picked = new Set(on ? candidates.map((r) => r.id) : []);
+    list.querySelectorAll('input').forEach((box) => { box.checked = on; });
+    refresh();
+  } });
+  const future = h('input', { type: 'checkbox', onchange: () => refresh() });
+  const futureHint = h('small');
+  const result = h('p', { class: 'after', 'aria-live': 'polite' });
+  let candidates = [];
+  let picked = new Set();
+  const cells = {};
+
+  const terms = () => {
+    const text = parseRate(rate.value);
+    return text && { from: from.value, to: to.value, base: baseIsFrom ? from.value : to.value, rate: text };
+  };
+  const build = () => {
+    const ids = candidates.map((r) => r.id);
+    // Anything already converted out of this currency must keep its own rate, so it is excepted too.
+    const known = Object.values(g.records).filter((r) => r.kind === 'expense' || r.kind === 'payment').map((r) => r.id);
+    return { id: store.randomId(9), kind: 'conversion', date: today(), at: Date.now(), t: 1, ...terms(),
+      ...(future.checked ? { future: true, except: known.filter((id) => !picked.has(id)) } : { items: ids.filter((id) => picked.has(id)) }) };
+  };
+  function refresh() {
+    const [a, b] = baseIsFrom ? [from.value, to.value] : [to.value, from.value];
+    left.textContent = `1 ${a} =`;
+    right.textContent = b;
+    rate.setAttribute('aria-label', `How many ${currencyName(b)} for 1 ${currencyName(a)}`);
+    toggle.textContent = picked.size < candidates.length ? 'Select all' : 'Select none';
+    futureHint.textContent = `Anything added later in ${from.value} uses this rate too`;
+    const rule = terms();
+    problem.textContent = rate.value.trim() && !rule ? 'That rate doesn’t work. Check the number.' : '';
+    for (const r of candidates) cells[r.id].textContent = rule && picked.has(r.id) ? `→ ${format(convert(r.amount, rule), rule.to)}` : '';
+    if (!rule || !picked.size) { result.textContent = ''; return; }
+    const mine = balancesByCurrency([...Object.values(g.records), build()], main).map(([c, net]) => [c, net[g.me] || 0]).filter(([, v]) => v);
+    result.textContent = `Your balance after this: ${mine.length ? new Intl.ListFormat('en-GB').format(mine.map(([c, v]) => `you ${v > 0 ? 'are owed' : 'owe'} ${format(Math.abs(v), c)}`)) : 'all even'}.`;
+  }
+  function reset() {
+    rate.value = ''; // an old rate would be wrong for a new pair
+    candidates = entries.filter((r) => r.currency === from.value);
+    picked = new Set(candidates.map((r) => r.id));
+    list.replaceChildren(...candidates.map((r) => {
+      cells[r.id] = h('b');
+      return h('li', null, h('label', { class: 'row' },
+        h('input', { type: 'checkbox', checked: true, onchange: (e) => { picked[e.target.checked ? 'add' : 'delete'](r.id); refresh(); } }),
+        h('span', { class: 'grow' }, h('b', null, entryTitle(g, r)), h('small', null, dayLabel(r.date))),
+        h('span', { class: 'side' }, h('small', null, format(r.amount, r.currency)), cells[r.id])));
+    }));
+    refresh();
+  }
+  reset();
+
+  return h('form', {
+    class: 'screen', onsubmit: (e) => {
+      e.preventDefault();
+      if (!terms()) { rate.focus(); return toast('Enter the exchange rate'); }
+      if (!picked.size && !future.checked) return toast('Pick at least one entry to convert');
+      const rec = build();
+      if ((rec.items || rec.except).length > 450) return toast('That’s too many at once. Convert them in smaller batches.');
+      store.put(g.id, rec);
+      up(`/g/${g.id}`);
+      toast(`${rec.from} converted to ${rec.to}`, { label: 'Undo', run: () => store.put(g.id, { ...rec, deleted: true }) });
+    },
+  },
+  topbar('Convert a currency', `/g/${g.id}`),
+  h('div', { class: 'pair' }, field('From', from), field('To', to)),
+  h('fieldset', null, h('legend', { class: 'label' }, 'Exchange rate'),
+    h('div', { class: 'rate' }, left, rate, right,
+      h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Enter the rate the other way round', onclick: () => { baseIsFrom = !baseIsFrom; refresh(); rate.focus(); } }, icon(ICONS.swap))),
+    h('p', { class: 'hint' }, 'Tap the arrows to enter the rate the other way round.'), problem),
+  h('div', { class: 'listhead' }, h('h2', null, 'Convert these'), toggle),
+  list,
+  h('div', { class: 'list' }, h('label', { class: 'row' }, future, h('span', { class: 'grow' }, h('b', null, 'Apply to all future expenses'), futureHint))),
+  result,
+  h('p', { class: 'hint' }, 'The original amounts are kept, and you can undo this at any time.'),
+  h('div', { class: 'dock' }, h('button', { class: 'btn primary' }, 'Convert')));
+}
+
+function conversionScreen(g, rule) {
+  const covered = countedOf(g).filter((r) => r.via.some((x) => x.id === rule.id)).sort(newestFirst);
+  const original = (r) => g.records[r.id];
+  const stopFuture = () => {
+    const next = { ...rule, future: undefined, except: undefined, items: covered.map((r) => r.id) };
+    store.put(g.id, next);
+    render();
+    toast(`New ${rule.from} expenses won’t be converted`);
+  };
+  return h('div', { class: 'screen' }, topbar('Currency conversion', `/g/${g.id}`),
+    h('div', null, h('h2', { class: 'big' }, `${rule.from} converted to ${rule.to}`), h('p', null, rateText(rule)), h('p', { class: 'hint' }, dayLabel(rule.date))),
+    covered.length ? h('ul', { class: 'list' }, covered.map((r) => h('li', { class: 'row' },
+      h('span', { class: 'grow' }, h('b', null, entryTitle(g, r)), h('small', null, format(original(r).amount, currencyOf(g, original(r))))),
+      h('span', { class: 'side' }, h('b', null, format(r.amount, r.currency)))))) : h('p', { class: 'empty' }, 'Nothing uses this rate at the moment.'),
+    rule.future && h('div', { class: 'list' }, h('div', { class: 'row' }, h('span', { class: 'grow' }, h('b', null, 'Applies to future expenses'), h('small', null, `Anything added in ${rule.from}`)),
+      h('button', { class: 'btn small', type: 'button', onclick: stopFuture }, 'Stop'))),
+    h('p', { class: 'hint' }, `Undoing puts everything here back into ${rule.from}. Payments made in ${rule.to} since then stay as they are.`),
+    h('div', { class: 'dock' }, h('button', { class: 'btn danger', type: 'button', onclick: () => removeWithUndo(g, rule, 'Conversion') }, 'Undo this conversion')));
+}
+
 /* ---------- settings ---------- */
 
 function csvOf(g) {
   const ids = Object.values(g.records).filter((r) => r.kind === 'member').sort(byName).map((m) => m.id);
-  const { currency } = metaOf(g);
-  const digits = digitsFor(currency);
   // A leading ' stops spreadsheets from running text that looks like a formula.
   const text = (s) => `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replaceAll('"', '""')}"`;
   const real = (id) => g.records[id]?.name || 'Someone';
-  const rows = [['Date', 'Description', 'Paid by', `Amount (${currency})`, ...ids.map((id) => text(`${real(id)} balance change`))].join(',')];
-  const items = [...store.records(g, 'expense'), ...store.records(g, 'payment')].sort((a, b) => a.date.localeCompare(b.date) || a.t - b.t);
+  const rows = [['Date', 'Description', 'Paid by', 'Amount', 'Currency', 'Counts as', 'Counts in', ...ids.map((id) => text(`${real(id)} balance change`))].join(',')];
+  const items = countedOf(g).sort((a, b) => a.date.localeCompare(b.date) || a.t - b.t);
   for (const r of items) {
     const net = balances([r]);
-    rows.push([r.date, text(r.kind === 'payment' ? `Payment to ${real(r.to)}` : r.title), text(real(r.payer || r.from)), toInput(r.amount, digits),
-      ...ids.map((id) => toInput(net[id] || 0, digits))].join(','));
+    const typed = g.records[r.id];
+    rows.push([r.date, text(r.kind === 'payment' ? `Payment to ${real(r.to)}` : r.title), text(real(r.payer || r.from)),
+      toInput(typed.amount, digitsFor(currencyOf(g, typed))), currencyOf(g, typed), toInput(r.amount, digitsFor(r.currency)), r.currency,
+      ...ids.map((id) => toInput(net[id] || 0, digitsFor(r.currency)))].join(','));
   }
   return rows.join('\r\n');
 }
@@ -700,12 +887,14 @@ function screen() {
   }
   if (!g.me || !g.records[g.me] || g.records[g.me].deleted) return whoAreYou(g);
   if (page === 'add') return expenseForm(g);
-  if (page === 'pay') return paymentForm(g, null, { from: rest[0], to: rest[1], amount: Number(rest[2]) || 0 });
+  if (page === 'pay') return paymentForm(g, null, { from: rest[0], to: rest[1], amount: Number(rest[2]) || 0, currency: /^[A-Z]{3}$/.test(rest[3] || '') ? rest[3] : undefined });
+  if (page === 'convert') return convertForm(g);
   if (page === 'settings') return settings(g);
   if (page === 'e') {
     const rec = g.records[rest[0]];
     if (rec && !rec.deleted && rec.kind === 'expense') return expenseForm(g, rec);
     if (rec && !rec.deleted && rec.kind === 'payment') return paymentForm(g, rec);
+    if (rec && !rec.deleted && rec.kind === 'conversion') return conversionScreen(g, rec);
   }
   return groupScreen(g, page === 'balances' ? 'balances' : 'expenses');
 }
@@ -715,10 +904,24 @@ function tint() {
   const top = app.querySelector('.hero, .intro') || document.body;
   document.querySelectorAll('meta[name=theme-color]').forEach((m) => { m.content = getComputedStyle(top).backgroundColor; });
 }
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', tint);
+
+// Which entries each group's list last showed, so only new ones animate in.
+const seen = new Map();
+function animate(el, g, { way, tab }) {
+  if (tab) motion.slide(el.querySelector('.segmented')?.nextElementSibling, tab);
+  else if (way) motion.slide(el, way);
+  if (tab || way) el.querySelectorAll('.axis i').forEach(motion.grow);
+  el.querySelectorAll('[data-count]').forEach((n) => motion.count(n, n.dataset.count, Number(n.dataset.value), (v) => format(Math.abs(v), n.dataset.currency)));
+  const rows = [...el.querySelectorAll('li[data-id]')];
+  if (g && el.querySelector('.days, .empty') && !current().endsWith('/balances')) {
+    const before = seen.get(g.id);
+    if (before) rows.filter((li) => !before.has(li.dataset.id)).slice(0, 8).forEach(motion.open);
+    seen.set(g.id, new Set(rows.map((li) => li.dataset.id)));
+  }
+}
 
 let shown = '';
-function render() {
+function render(moving = {}) {
   const el = screen();
   const path = current();
   const moved = shown !== path;
@@ -727,10 +930,14 @@ function render() {
   tint();
   const g = store.getGroup(path.split('/')[2]);
   document.title = g ? `${metaOf(g).name} · Evens` : 'Evens';
-  if (moved && path.endsWith('/add')) el.querySelector('[name=amount]')?.focus();
+  if (moved && path.endsWith('/add')) el.querySelector('[name=amount]')?.focus({ preventScroll: true });
+  animate(el, g, moving);
 }
 
-store.subscribe(() => {
+let later;
+store.subscribe(function redraw() {
+  clearTimeout(later);
+  if (motion.settling()) { later = setTimeout(redraw, motion.settling() + 20); return; }
   // Don't redraw under someone who is typing.
   if (app.querySelector('form.screen') || /\/settings$/.test(current())) return;
   if (app.contains(document.activeElement) && document.activeElement.matches('input:not([type=radio])')) return;

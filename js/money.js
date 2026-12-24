@@ -8,7 +8,7 @@ export function digitsFor(currency) {
 
 export function format(minor, currency) {
   return new Intl.NumberFormat(undefined, {
-    style: 'currency', currency, currencyDisplay: 'narrowSymbol',
+    style: 'currency', currency, currencyDisplay: 'symbol', // MX$ and US$, never just $ for both
   }).format(minor / 10 ** digitsFor(currency));
 }
 
@@ -17,8 +17,8 @@ export function toInput(minor, digits) {
   return (minor / 10 ** digits).toFixed(digits);
 }
 
-// "12.50", "12,50" and "1,234.50" all work. Returns null when it isn't a clear amount.
-export function parseDecimal(text, digits) {
+// "12.50", "12,50" and "1,234.50" all become plain "1234.50". Null when it isn't a clear number.
+function plainNumber(text) {
   let s = String(text).replace(/[\s'’]/g, '');
   if (!/^[\d.,]+$/.test(s) || !/\d/.test(s)) return null;
   const dot = s.lastIndexOf('.');
@@ -29,12 +29,68 @@ export function parseDecimal(text, digits) {
     if (s.split(dec).length > 2) return null;
     s = s.replace(dec, '.');
   } else if (comma >= 0) {
-    s = /^\d{1,3}(,\d{3})+$/.test(s) ? s.replaceAll(',', '') : s.replace(',', '.');
+    // "1,234" is a thousand and something, "0,056" is a decimal
+    s = /^[1-9]\d{0,2}(,\d{3})+$/.test(s) ? s.replaceAll(',', '') : s.replace(',', '.');
   }
-  const m = /^(\d*)\.?(\d*)$/.exec(s);
-  if (!m || m[2].length > digits) return null;
-  const value = Number((m[1] || '0') + m[2].padEnd(digits, '0'));
+  return /^\d*\.?\d*$/.test(s) ? s : null;
+}
+
+export function parseDecimal(text, digits) {
+  const s = plainNumber(text);
+  if (s === null) return null;
+  const [whole, part = ''] = s.split('.');
+  if (part.length > digits) return null;
+  const value = Number((whole || '0') + part.padEnd(digits, '0'));
   return value <= MAX ? value : null;
+}
+
+// An exchange rate as a tidy string, or null. Kept as text so no precision is lost.
+export function parseRate(text) {
+  const s = plainNumber(text);
+  if (s === null) return null;
+  const [whole, part = ''] = s.split('.');
+  if (whole.length > 9 || part.length > 12 || !/[1-9]/.test(s)) return null;
+  const tidy = part.replace(/0+$/, '');
+  return `${whole.replace(/^0+(?=\d)/, '') || '0'}${tidy && `.${tidy}`}`;
+}
+
+// `rate` means "1 base = rate of the other currency"; base is either `from` or `to`.
+export function convert(amount, { from, to, base, rate }) {
+  const [whole, part = ''] = rate.split('.');
+  let n = BigInt(amount) * 10n ** BigInt(digitsFor(to));
+  let d = 10n ** BigInt(digitsFor(from));
+  const top = BigInt(whole + part);
+  const bottom = 10n ** BigInt(part.length);
+  if (base === from) { n *= top; d *= bottom; } else { n *= bottom; d *= top; }
+  return Number((2n * n + d) / (2n * d));
+}
+
+// A conversion is a rule: it covers the entries listed in `items`, or with `future` on, every entry
+// in its currency except those listed in `except` (the ones that existed and weren't picked).
+const covers = (rule, r) => (rule.future ? !rule.except.includes(r.id) : rule.items.includes(r.id));
+
+// Expenses and payments as they count towards balances: each has its final `currency` and
+// amounts, plus `via`, the conversions that got it there. The stored originals never change.
+export function countedEntries(records, main) {
+  const rules = records.filter((r) => r.kind === 'conversion' && !r.deleted).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
+  return records.filter((r) => !r.deleted && (r.kind === 'expense' || r.kind === 'payment')).map((r) => {
+    let { amount, shares, currency = main } = r;
+    const via = [];
+    // The newest rule wins. A later rule can then carry the result on into a third currency.
+    for (let rule; (rule = rules.find((x) => x.from === currency && covers(x, r) && (!via.length || x.at > via.at(-1).at)));) {
+      const total = convert(amount, rule);
+      if (total > MAX) break;
+      if (shares) {
+        const ids = Object.keys(shares);
+        const parts = allocate(total, ids.map((id) => shares[id]), r.id);
+        shares = Object.fromEntries(ids.map((id, i) => [id, parts[i]]));
+      }
+      amount = total;
+      currency = rule.to;
+      via.push(rule);
+    }
+    return { ...r, amount, currency, via, ...(shares && { shares }) };
+  });
 }
 
 // Divide total by weight so the parts always add up exactly. Spare cents go to the
@@ -89,6 +145,18 @@ export function balances(records) {
   return net;
 }
 
+// Each currency is its own set of balances. Returns [[currency, net], ...], main currency first.
+export function balancesByCurrency(records, main) {
+  const people = records.filter((r) => r.kind === 'member');
+  const byCurrency = new Map([[main, []]]);
+  for (const r of countedEntries(records, main)) {
+    if (!byCurrency.has(r.currency)) byCurrency.set(r.currency, []);
+    byCurrency.get(r.currency).push(r);
+  }
+  return [...byCurrency].map(([c, list]) => [c, balances([...people, ...list])])
+    .sort(([a], [b]) => (b === main) - (a === main) || a.localeCompare(b));
+}
+
 // A short list of payments that settles everyone.
 export function settlements(net) {
   const bySize = (a, b) => b.v - a.v || (a.id < b.id ? -1 : 1);
@@ -114,6 +182,14 @@ export function isValid(r) {
   if (!r || typeof r !== 'object' || !str(r.id, 64) || !Number.isSafeInteger(r.t)) return false;
   if (r.kind === 'group') return r.id === 'meta' && str(r.name, 80) && /^[A-Z]{3}$/.test(r.currency);
   if (r.kind === 'member') return str(r.name, 40);
+  if (r.currency !== undefined && !/^[A-Z]{3}$/.test(r.currency)) return false;
+  if (r.kind === 'conversion') {
+    const code = (v) => /^[A-Z]{3}$/.test(v);
+    if (!code(r.from) || !code(r.to) || r.from === r.to || ![r.from, r.to].includes(r.base) || !date(r.date)) return false;
+    if (typeof r.rate !== 'string' || parseRate(r.rate) !== r.rate || !Number.isSafeInteger(r.at)) return false;
+    const list = r.future ? r.except : r.items;
+    return Array.isArray(list) && list.length <= 1000 && list.every((id) => str(id, 64));
+  }
   if (r.kind === 'payment') return str(r.from, 64) && str(r.to, 64) && r.from !== r.to && amt(r.amount) && date(r.date);
   if (r.kind === 'expense') {
     if (!str(r.title, 100) || !str(r.payer, 64) || !amt(r.amount) || !date(r.date)) return false;
@@ -122,4 +198,13 @@ export function isValid(r) {
     return parts.every(amt) && parts.reduce((a, b) => a + b, 0) === r.amount;
   }
   return false;
+}
+
+// An expense or payment in another currency travels as kind "expense/USD". Versions of the app from
+// before currencies could be mixed skip that kind, instead of misreading dollars as pesos.
+export const toWire = (r) => (r.currency && (r.kind === 'expense' || r.kind === 'payment')
+  ? { ...r, kind: `${r.kind}/${r.currency}`, currency: undefined } : r);
+export function fromWire(r) {
+  const m = /^(expense|payment)\/([A-Z]{3})$/.exec(r?.kind);
+  return m ? { ...r, kind: m[1], currency: m[2] } : r;
 }

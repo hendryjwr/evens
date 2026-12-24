@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseDecimal, allocate, computeSplit, balances, settlements, isValid, digitsFor } from '../js/money.js';
+import { parseDecimal, allocate, computeSplit, balances, balancesByCurrency, countedEntries, toWire, fromWire, convert, parseRate, settlements, isValid, digitsFor } from '../js/money.js';
 
 const sum = (a) => a.reduce((x, y) => x + y, 0);
 
@@ -71,4 +71,67 @@ test('simplifies who pays who: me -> Alan 100, Alan -> Susie 50, Susie -> me 100
   const net = balances([owes('me', 'alan', 10000), owes('alan', 'susie', 5000), owes('susie', 'me', 10000)]);
   assert.deepEqual(net, { me: 0, alan: 5000, susie: -5000 });
   assert.deepEqual(settlements(net), [{ from: 'susie', to: 'alan', amount: 5000 }]);
+});
+
+test('currencies are kept apart, main one first', () => {
+  const recs = [
+    { kind: 'member', id: 'a' }, { kind: 'member', id: 'b' },
+    { kind: 'expense', payer: 'a', amount: 1000, shares: { a: 500, b: 500 } },
+    { kind: 'expense', payer: 'b', amount: 200, shares: { a: 200 }, currency: 'GBP' },
+    { kind: 'payment', from: 'b', to: 'a', amount: 500 },
+    { kind: 'expense', payer: 'b', amount: 9, shares: { a: 9 }, currency: 'EUR', deleted: true },
+  ];
+  assert.deepEqual(balancesByCurrency(recs, 'MXN'), [['MXN', { a: 0, b: 0 }], ['GBP', { a: -200, b: 200 }]]);
+  assert.deepEqual(balancesByCurrency([], 'MXN'), [['MXN', {}]]);
+});
+
+test('exchange rates', () => {
+  for (const [text, want] of [['18', '18'], ['18.50', '18.5'], ['0,056', '0.056'], ['.05', '0.05'], ['1,234.5', '1234.5'], ['0', null], ['', null], ['-2', null], ['x', null]]) assert.equal(parseRate(text), want, text);
+  const usd = { from: 'USD', to: 'MXN' };
+  assert.equal(convert(15738, { ...usd, base: 'USD', rate: '18' }), 283284);
+  assert.equal(convert(10000, { ...usd, base: 'MXN', rate: '0.05' }), 200000);
+  assert.equal(convert(1000, { from: 'USD', to: 'JPY', base: 'USD', rate: '150' }), 1500);
+  assert.equal(convert(1500, { from: 'JPY', to: 'USD', base: 'USD', rate: '150' }), 1000);
+});
+
+const spend = (id, currency, amount, payer = 'a') => ({ kind: 'expense', id, t: 1, title: id, date: '2026-12-24', payer, amount, shares: { a: amount - 2 * Math.floor(amount / 3), b: Math.floor(amount / 3), c: Math.floor(amount / 3) }, ...(currency !== 'MXN' && { currency }) });
+const rule = (id, at, extra) => ({ kind: 'conversion', id, t: 1, at, date: '2026-12-24', from: 'USD', to: 'MXN', base: 'USD', rate: '18', ...extra });
+const counted = (recs) => Object.fromEntries(countedEntries(recs, 'MXN').map((r) => [r.id, `${r.amount} ${r.currency}`]));
+
+test('a conversion covers only what was picked, and undoing restores everything', () => {
+  const recs = [spend('x', 'USD', 10000), spend('y', 'USD', 5000), spend('z', 'MXN', 900)];
+  const r = rule('r', 1, { items: ['x'] });
+  assert.ok(isValid(r));
+  assert.deepEqual(counted([...recs, r]), { x: '180000 MXN', y: '5000 USD', z: '900 MXN' });
+  for (const [, net] of balancesByCurrency([...recs, r], 'MXN')) assert.equal(sum(Object.values(net)), 0);
+  assert.deepEqual(balancesByCurrency([...recs, { ...r, deleted: true }], 'MXN'), balancesByCurrency(recs, 'MXN'));
+});
+
+test('future expenses use the newest rate; earlier ones keep theirs', () => {
+  const first = rule('r1', 1, { future: true, except: ['skipped'] });
+  const second = rule('r2', 2, { future: true, rate: '20', except: ['skipped', 'early'] });
+  assert.ok(isValid(first));
+  const recs = [spend('skipped', 'USD', 100), spend('early', 'USD', 100), spend('late', 'USD', 100)];
+  assert.deepEqual(counted([...recs, first]), { skipped: '100 USD', early: '1800 MXN', late: '1800 MXN' });
+  assert.deepEqual(counted([...recs, first, second]), { skipped: '100 USD', early: '1800 MXN', late: '2000 MXN' });
+});
+
+test('conversions can chain but never loop, and shares always add up', () => {
+  const there = rule('r1', 1, { items: ['x'], rate: '18.3471' });
+  const back = rule('r2', 2, { from: 'MXN', to: 'USD', base: 'MXN', rate: '0.05', future: true, except: [] });
+  assert.equal(countedEntries([spend('x', 'USD', 10000), there, back], 'MXN')[0].currency, 'USD');
+  for (let i = 1; i < 400; i++) {
+    const [e] = countedEntries([spend('x', 'USD', i * 37 + 1), there], 'MXN');
+    assert.equal(sum(Object.values(e.shares)), e.amount);
+  }
+});
+
+test('records survive the trip to the server, and only foreign entries are relabelled', () => {
+  const trip = (r) => fromWire(JSON.parse(JSON.stringify(toWire(r))));
+  const group = { kind: 'group', id: 'meta', t: 1, name: 'Trip', currency: 'MXN' };
+  assert.deepEqual(toWire(group), group);
+  assert.deepEqual(toWire(spend('z', 'MXN', 900)), spend('z', 'MXN', 900));
+  assert.equal(toWire(spend('x', 'USD', 900)).kind, 'expense/USD');
+  assert.ok(!isValid(toWire(spend('x', 'USD', 900)))); // so older versions skip it
+  for (const r of [group, spend('x', 'USD', 900), rule('r', 1, { items: ['x'] })]) assert.deepEqual(trip(r), r);
 });

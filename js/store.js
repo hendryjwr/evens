@@ -1,8 +1,10 @@
 // Everything is saved on the phone first, then synced. The app works offline.
 import { SUPABASE_URL, SUPABASE_KEY } from '../config.js';
-import { isValid } from './money.js';
+import { isValid, toWire, fromWire } from './money.js';
 
 const INDEX = 'evens:groups';
+const FORMAT = 2;
+
 const keyOf = (id) => `evens:g:${id}`;
 const groups = new Map();
 const status = new Map(); // id -> 'ok' | 'offline' | 'error'
@@ -25,7 +27,9 @@ function load() {
   groups.clear();
   for (const id of read(INDEX, [])) {
     const g = read(keyOf(id), null);
-    if (g?.records?.meta) groups.set(id, g);
+    if (!g?.records?.meta) continue;
+    if (g.format !== FORMAT) { g.format = FORMAT; g.since = 0; } // fetch again what an older version skipped
+    groups.set(id, g);
   }
 }
 
@@ -45,7 +49,7 @@ export function records(g, kind) {
 }
 
 export function createGroup(name, currency, me, others) {
-  const g = { id: randomId(18), me: null, since: 0, records: {}, pending: [] };
+  const g = { id: randomId(18), format: FORMAT, me: null, since: 0, records: {}, pending: [] };
   groups.set(g.id, g);
   const add = (rec) => { g.records[rec.id] = { ...rec, t: Date.now() }; g.pending.push(rec.id); };
   add({ id: 'meta', kind: 'group', name, currency });
@@ -106,11 +110,12 @@ async function call(id, since, changes) {
   try {
     res = await fetch(`${SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/rpc/evens_sync`, {
       method: 'POST', headers, signal: AbortSignal.timeout(15000),
-      body: JSON.stringify({ p_group: id, p_since: since, p_changes: changes }),
+      body: JSON.stringify({ p_group: id, p_since: since, p_changes: changes.map(toWire) }),
     });
   } catch { throw Object.assign(new Error('offline'), { status: 'offline' }); }
   if (!res.ok) throw Object.assign(new Error(`Sync failed (${res.status})`), { status: 'error' });
-  return res.json();
+  const { rev, records: incoming } = await res.json();
+  return { rev, records: incoming.map(fromWire) };
 }
 
 function merge(g, incoming) {
@@ -181,7 +186,7 @@ export async function join(id) {
   if (!syncEnabled) return 'missing';
   try {
     const { rev, records: incoming } = await call(id, 0, []);
-    const g = { id, me: null, since: rev, records: {}, pending: [] };
+    const g = { id, format: FORMAT, me: null, since: rev, records: {}, pending: [] };
     merge(g, incoming);
     if (!g.records.meta) return 'missing';
     groups.set(id, g);
