@@ -181,7 +181,7 @@ export function isValid(r) {
   const date = (v) => typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(v);
   if (!r || typeof r !== 'object' || !str(r.id, 64) || !Number.isSafeInteger(r.t)) return false;
   if (r.kind === 'group') return r.id === 'meta' && str(r.name, 80) && /^[A-Z]{3}$/.test(r.currency);
-  if (r.kind === 'member') return str(r.name, 40);
+  if (r.kind === 'member') return str(r.name, 40) && (r.venmo === undefined || /^[A-Za-z0-9_-]{5,30}$/.test(r.venmo));
   if (r.currency !== undefined && !/^[A-Z]{3}$/.test(r.currency)) return false;
   if (r.kind === 'conversion') {
     const code = (v) => /^[A-Z]{3}$/.test(v);

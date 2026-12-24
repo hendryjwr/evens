@@ -4,6 +4,8 @@ import { parseDecimal, allocate, computeSplit, balances, balancesByCurrency, cou
 
 const sum = (a) => a.reduce((x, y) => x + y, 0);
 
+import { parseVenmo, venmoLinks } from '../js/venmo.js';
+
 test('reads amounts the way people type them', () => {
   for (const [text, want] of [['12.50', 1250], ['12,5', 1250], ['1,234.50', 123450], ['1.234,50', 123450],
     ['1,234', 123400], ['.5', 50], ['7', 700], ['0', 0], ['1.234', null], ['', null], ['.', null],
@@ -134,4 +136,13 @@ test('records survive the trip to the server, and only foreign entries are relab
   assert.equal(toWire(spend('x', 'USD', 900)).kind, 'expense/USD');
   assert.ok(!isValid(toWire(spend('x', 'USD', 900)))); // so older versions skip it
   for (const r of [group, spend('x', 'USD', 900), rule('r', 1, { items: ['x'] })]) assert.deepEqual(trip(r), r);
+});
+
+test('Venmo usernames and links', () => {
+  for (const [text, want] of [['lily-g', 'lily-g'], [' @Lily_G1 ', 'Lily_G1'], ['https://venmo.com/u/lily-g?x=1', 'lily-g'], ['venmo.com/lily-g/', 'lily-g'], ['abc', null], ['a b c d e', null], ['lily&amount=9', null]]) assert.equal(parseVenmo(text), want, text);
+  const full = venmoLinks({ txn: 'pay', username: 'lily-g', amount: 3147, note: 'Trip & food' });
+  assert.equal(full.app, 'venmo://paycharge?txn=pay&recipients=lily-g&amount=31.47&note=Trip%20%26%20food');
+  assert.equal(venmoLinks({ txn: 'charge', amount: 500, note: 'Trip' }).app, 'venmo://paycharge?txn=charge&amount=5.00&note=Trip');
+  const member = { kind: 'member', id: 'a', t: 1, name: 'Lily' };
+  assert.ok(isValid({ ...member, venmo: 'lily-g' }) && isValid(member) && !isValid({ ...member, venmo: 'x&y=12' }));
 });

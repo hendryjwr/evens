@@ -1,6 +1,7 @@
 import * as store from './store.js';
 import * as motion from './motion.js';
 import { todaysRate } from './rates.js';
+import { parseVenmo, venmoLinks } from './venmo.js';
 import { format, toInput, parseDecimal, computeSplit, balances, balancesByCurrency, countedEntries, convert, parseRate, settlements, digitsFor } from './money.js';
 
 const app = document.getElementById('app');
@@ -327,6 +328,8 @@ function newGroup() {
       if (new Set(lower).size !== lower.length) return toast('Two people have the same name. Add an initial?');
       localStorage.setItem('evens:currency', data.get('currency'));
       const g = store.createGroup(name, data.get('currency'), me, friends);
+      const venmo = store.allGroups().map((x) => x.records[x.me]).find((m) => m?.name === me && m.venmo)?.venmo;
+      if (venmo) store.put(g.id, { ...g.records[g.me], venmo });
       swap(`/g/${g.id}`);
     },
   },
@@ -640,6 +643,44 @@ function expenseForm(g, rec) {
   h('div', { class: 'dock' }, h('button', { class: 'btn primary' }, rec ? 'Save changes' : 'Add expense')));
 }
 
+/* ---------- Venmo ---------- */
+
+const onPhone = /iPhone|iPad|iPod|Android/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+
+// Your Venmo goes on every group on this phone where you have the same name.
+function saveVenmo(g, venmo) {
+  const { name } = g.records[g.me];
+  for (const other of store.allGroups()) {
+    const me = other.records[other.me];
+    if (me && !me.deleted && me.name === name && me.venmo !== venmo) store.put(other.id, { ...me, venmo });
+  }
+}
+
+// The Venmo part of settling up: pay someone, or ask them to pay you.
+function venmoBox(g, { from, to, amount, currency }) {
+  if (from === to || ![from, to].includes(g.me)) return [];
+  const paying = from === g.me;
+  const other = g.records[paying ? to : from];
+  if (!other) return [];
+  if (currency !== 'USD') {
+    return other.venmo || g.records[g.me].venmo ? [h('p', { class: 'hint' }, 'Venmo only works in US dollars. ', h('a', { class: 'textlink', href: `#/g/${g.id}/convert` }, 'Convert to USD first'))] : [];
+  }
+  const links = venmoLinks({ txn: paying ? 'pay' : 'charge', username: other.venmo, amount, note: metaOf(g).name });
+  const web = { target: '_blank', rel: 'noopener noreferrer' };
+  return [
+    h('a', {
+      class: 'btn', href: onPhone ? links.app : links.web, ...(onPhone ? {} : web),
+      onclick: () => {
+        if (!onPhone) return;
+        // Still here after a moment: the app probably isn't installed.
+        setTimeout(() => { if (document.visibilityState === 'visible') toast('Venmo didn’t open?', { label: 'Use the website', run: () => open(links.web, '_blank', 'noopener,noreferrer') }); }, 2500);
+      },
+    }, paying ? `Pay ${other.name} in Venmo` : `Request from ${other.name} in Venmo`),
+    h('p', { class: 'hint' }, other.venmo ? `Goes to @${other.venmo}. Check it’s them before you ${paying ? 'pay' : 'send the request'}.`
+      : `${other.name} hasn’t added a Venmo username, so you’ll need to pick them in Venmo. They can add it in Group settings.`),
+  ];
+}
+
 /* ---------- payment form ---------- */
 
 function paymentForm(g, rec, preset = {}) {
@@ -648,9 +689,12 @@ function paymentForm(g, rec, preset = {}) {
   const from = start.from || g.me;
   const to = start.to || ids.find((m) => m !== from);
   const payer = payerPicker(g, ids, from, 'from', 'Who paid');
-  const amount = amountField(g, start);
-  return h('form', {
-    class: 'screen', onsubmit: (e) => {
+  const amount = amountField(g, start, () => refreshVenmo());
+  const venmo = h('div', { class: 'stack' });
+  const picked = (name) => form.querySelector(`input[name=${name}]:checked`)?.value;
+  const refreshVenmo = () => venmo.replaceChildren(...(rec ? [] : venmoBox(g, { from: picked('from'), to: picked('to'), amount: amount.value(), currency: amount.currency() })));
+  const form = h('form', {
+    class: 'screen', onchange: () => refreshVenmo(), onsubmit: (e) => {
       e.preventDefault();
       const data = new FormData(e.target);
       const value = amount.value();
@@ -668,9 +712,12 @@ function paymentForm(g, rec, preset = {}) {
   payer.el,
   personPicker(g, ids, to, 'to', 'Paid to'),
   field('Date', h('input', { type: 'date', name: 'date', value: start.date || today() })),
-  h('p', { class: 'hint' }, 'This only records the payment. Send the money however you normally do.'),
+  venmo,
+  h('p', { class: 'hint' }, 'Once the money has been sent, tap Record payment. Evens doesn’t move any money itself.'),
   rec && h('button', { class: 'textbtn danger', type: 'button', onclick: () => removeWithUndo(g, rec, 'Payment') }, 'Delete payment'),
   h('div', { class: 'dock' }, h('button', { class: 'btn primary' }, rec ? 'Save changes' : 'Record payment')));
+  refreshVenmo();
+  return form;
 }
 
 /* ---------- currency conversion ---------- */
@@ -873,6 +920,17 @@ function settings(g) {
         if (addMember(g, e.target.elements.name.value)) { render(); app.querySelector('form [name=name]')?.focus(); }
       },
     }, h('input', { name: 'name', maxlength: 40, placeholder: 'Add someone (name optional)', 'aria-label': 'Add someone, name optional', autocomplete: 'off' }), h('button', { class: 'btn' }, 'Add')),
+    field('Your Venmo username', h('input', {
+      value: g.records[g.me].venmo || '', placeholder: 'Optional', maxlength: 100, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false',
+      onchange: (e) => {
+        const text = e.target.value.trim();
+        const name = text ? parseVenmo(text) : undefined;
+        if (name === null) return toast('Venmo usernames are 5 to 30 letters, numbers, - or _');
+        e.target.value = name || '';
+        saveVenmo(store.getGroup(g.id), name);
+        toast(name ? 'Venmo saved' : 'Venmo removed');
+      },
+    }), 'So friends can pay you in a couple of taps. Anyone with a link to your groups can see it.'),
     h('h2', null, 'This group'),
     h('div', { class: 'stack' },
       store.syncEnabled && h('button', { class: 'btn', type: 'button', onclick: () => share(g) }, 'Invite with a link'),

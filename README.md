@@ -8,6 +8,7 @@ Split costs with friends on your phone. No ads, no accounts, works offline.
 - Mix currencies in one group, with separate balances for each, or convert at a rate you type in
 - Simplifies who pays who, so debts that cancel out disappear
 - Share a group with a link; everyone sees changes within about 10 seconds
+- Settle in US dollars with Venmo, opened with the person, amount and note filled in
 - Edit or delete anything, record payments, download a CSV
 - Installs to the home screen
 
