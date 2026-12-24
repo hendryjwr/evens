@@ -174,6 +174,49 @@ export function settlements(net) {
   return out;
 }
 
+// Each change to an entry is also saved as a small 'log' record: who did what, and the main facts
+// before and after. The entry itself stays in its own record, even when deleted, so it can be restored.
+const FACTS = ['title', 'amount', 'currency', 'payer', 'from', 'to', 'date', 'base', 'rate', 'future'];
+const factsOf = (r) => Object.fromEntries(FACTS.filter((k) => r[k] !== undefined).map((k) => [k, r[k]]));
+
+export function logOf(old, next, by, id, at) {
+  if (!['expense', 'payment', 'conversion'].includes(next.kind)) return null;
+  const act = !old ? 'add' : next.deleted && !old.deleted ? 'delete' : old.deleted && !next.deleted ? 'restore' : 'edit';
+  const log = { id, kind: 'log', at, by, of: next.id, what: next.kind, act, now: factsOf(next) };
+  if (act !== 'edit') return log;
+  log.was = factsOf(old);
+  const split = (r) => JSON.stringify([r.mode, Object.entries(r.shares || {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => (old.amount === next.amount ? [k, v] : k))]);
+  if (split(old) !== split(next)) log.split = true;
+  return log.split || FACTS.some((k) => log.was[k] !== log.now[k]) ? log : null; // saved without changing anything
+}
+
+function isFacts(what, f) {
+  const str = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= max;
+  const code = (v) => /^[A-Z]{3}$/.test(v);
+  if (!f || typeof f !== 'object' || !/^\d{4}-\d\d-\d\d$/.test(f.date)) return false;
+  if (what === 'conversion') return code(f.from) && code(f.to) && [f.from, f.to].includes(f.base) && typeof f.rate === 'string' && parseRate(f.rate) === f.rate;
+  if (!Number.isSafeInteger(f.amount) || f.amount <= 0 || (f.currency !== undefined && !code(f.currency))) return false;
+  if (what === 'expense') return str(f.title, 100) && str(f.payer, 64);
+  return what === 'payment' && str(f.from, 64) && str(f.to, 64);
+}
+
+// Names for the next expense: used most often first, then most recent, then common ones.
+const COMMON = ['Dinner', 'Taxi', 'Drinks', 'Groceries', 'Coffee', 'Tickets'];
+export function suggestTitles(expenses, typed = '', max = 5) {
+  const seen = new Map();
+  for (const r of expenses) {
+    const key = r.title.trim().toLowerCase();
+    const x = seen.get(key) || { title: r.title.trim(), n: 0, t: 0 };
+    x.n++;
+    if (r.t > x.t) { x.t = r.t; x.title = r.title.trim(); }
+    seen.set(key, x);
+  }
+  const used = [...seen.values()].sort((a, b) => b.n - a.n || b.t - a.t).map((x) => x.title);
+  const text = typed.trim().toLowerCase();
+  return [...used, ...COMMON.filter((c) => !seen.has(c.toLowerCase()))]
+    .filter((s) => s.length <= 24 && s.toLowerCase().includes(text) && s.toLowerCase() !== text).slice(0, max);
+}
+
 // Records arrive from other people's phones, so check them before trusting them.
 export function isValid(r) {
   const str = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= max;
@@ -182,6 +225,10 @@ export function isValid(r) {
   if (!r || typeof r !== 'object' || !str(r.id, 64) || !Number.isSafeInteger(r.t)) return false;
   if (r.kind === 'group') return r.id === 'meta' && str(r.name, 80) && /^[A-Z]{3}$/.test(r.currency);
   if (r.kind === 'member') return str(r.name, 40) && (r.venmo === undefined || /^[A-Za-z0-9_-]{5,30}$/.test(r.venmo));
+  if (r.kind === 'log') {
+    return str(r.by, 64) && str(r.of, 64) && Number.isSafeInteger(r.at) && Math.abs(r.at) < 8e15 && ['add', 'edit', 'delete', 'restore'].includes(r.act)
+      && isFacts(r.what, r.now) && (r.act !== 'edit' || isFacts(r.what, r.was));
+  }
   if (r.currency !== undefined && !/^[A-Z]{3}$/.test(r.currency)) return false;
   if (r.kind === 'conversion') {
     const code = (v) => /^[A-Z]{3}$/.test(v);

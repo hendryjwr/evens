@@ -1,9 +1,10 @@
 // Everything is saved on the phone first, then synced. The app works offline.
 import { SUPABASE_URL, SUPABASE_KEY } from '../config.js';
-import { isValid, toWire, fromWire } from './money.js';
+import { isValid, toWire, fromWire, logOf } from './money.js';
 
 const INDEX = 'evens:groups';
-const FORMAT = 2;
+const FORMAT = 3;
+const LOG_UNTIL = 4000; // the database holds 5000 records per group: past this, keep the room for entries
 
 const keyOf = (id) => `evens:g:${id}`;
 const groups = new Map();
@@ -61,17 +62,32 @@ export function createGroup(name, currency, me, others) {
   return g;
 }
 
-export function put(gid, rec) {
+export function put(gid, ...recs) {
   const g = groups.get(gid);
   // Always later than the version it replaces, even if this phone's clock is slow.
-  const t = Math.max(Date.now(), (g.records[rec.id]?.t || 0) + 1);
-  const next = { ...rec, t };
-  if (!isValid(next)) throw new Error('Refusing to save an invalid record');
-  g.records[rec.id] = next;
-  if (!g.pending.includes(rec.id)) g.pending.push(rec.id);
+  const next = recs.map((rec) => ({ ...rec, t: Math.max(Date.now(), (g.records[rec.id]?.t || 0) + 1) }));
+  if (!next.every(isValid)) throw new Error('Refusing to save an invalid record');
+  for (const rec of next) {
+    g.records[rec.id] = rec;
+    if (!g.pending.includes(rec.id)) g.pending.push(rec.id);
+  }
   save(g);
   emit(gid);
   sync(gid);
+}
+
+// Save an expense, payment or conversion, and note in the activity list who did it.
+export function change(gid, rec) {
+  const g = groups.get(gid);
+  const log = Object.keys(g.records).length < LOG_UNTIL && logOf(g.records[rec.id], rec, g.me, randomId(9), Date.now());
+  put(gid, rec, ...(log ? [log] : []));
+}
+
+// This phone's choices for the next expense: { currency, without: [ids left out] }
+export function remember(gid, last) {
+  const g = groups.get(gid);
+  g.last = last;
+  save(g);
 }
 
 // `leaving` is for someone who picked the wrong name: it frees that name up again.

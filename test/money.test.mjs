@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseDecimal, allocate, computeSplit, balances, balancesByCurrency, countedEntries, toWire, fromWire, convert, parseRate, settlements, isValid, digitsFor } from '../js/money.js';
+import { parseDecimal, allocate, computeSplit, balances, balancesByCurrency, countedEntries, toWire, fromWire, convert, parseRate, settlements, isValid, digitsFor, logOf, suggestTitles } from '../js/money.js';
 
 const sum = (a) => a.reduce((x, y) => x + y, 0);
 
@@ -145,4 +145,31 @@ test('Venmo usernames and links', () => {
   assert.equal(venmoLinks({ txn: 'charge', amount: 500, note: 'Trip' }).app, 'venmo://paycharge?txn=charge&amount=5.00&note=Trip');
   const member = { kind: 'member', id: 'a', t: 1, name: 'Lily' };
   assert.ok(isValid({ ...member, venmo: 'lily-g' }) && isValid(member) && !isValid({ ...member, venmo: 'x&y=12' }));
+});
+
+test('activity notes who did what, and only real changes', () => {
+  const e = spend('x', 'USD', 900);
+  const log = (old, next) => logOf(old, next, 'me', 'l1', 5);
+  const ok = (l) => isValid({ ...l, t: 1 });
+  assert.equal(log(undefined, e).act, 'add');
+  assert.equal(log(e, { ...e, deleted: true }).act, 'delete');
+  assert.equal(log({ ...e, deleted: true }, e).act, 'restore');
+  assert.equal(log(e, { ...e, t: 9 }), null);
+  const bigger = log(e, spend('x', 'USD', 1200));
+  assert.deepEqual([bigger.was.amount, bigger.now.amount, bigger.split], [900, 1200, undefined]);
+  assert.equal(log(e, { ...e, shares: { a: 900 } }).split, true);
+  assert.equal(log(undefined, { kind: 'member', id: 'm' }), null);
+  for (const l of [log(undefined, e), bigger, log(undefined, rule('r', 1, { items: ['x'] })), log(undefined, { kind: 'payment', id: 'p', from: 'a', to: 'b', amount: 5, date: '2026-12-24' })]) assert.ok(ok(l));
+  assert.ok(!ok({ ...bigger, was: undefined }));
+  assert.ok(!ok({ ...bigger, now: { ...bigger.now, currency: 'nope' } }));
+  assert.ok(!ok({ ...bigger, by: 7 }));
+  // Balances ignore the log.
+  assert.deepEqual(balancesByCurrency([e, { ...bigger, t: 1 }], 'MXN'), balancesByCurrency([e], 'MXN'));
+});
+
+test('suggested names: most used first, then common ones, narrowed as you type', () => {
+  const ex = [['Taxi', 1], ['Tacos', 2], ['taxi ', 3], ['Museum', 4]].map(([title, t]) => ({ title, t }));
+  assert.deepEqual(suggestTitles(ex), ['taxi', 'Museum', 'Tacos', 'Dinner', 'Drinks']);
+  assert.deepEqual(suggestTitles(ex, 'ta'), ['taxi', 'Tacos']);
+  assert.deepEqual(suggestTitles(ex, 'Tacos'), []);
 });

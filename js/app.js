@@ -2,7 +2,7 @@ import * as store from './store.js';
 import * as motion from './motion.js';
 import { todaysRate } from './rates.js';
 import { parseVenmo, venmoLinks } from './venmo.js';
-import { format, toInput, parseDecimal, computeSplit, balances, balancesByCurrency, countedEntries, convert, parseRate, settlements, digitsFor } from './money.js';
+import { format, toInput, parseDecimal, computeSplit, balances, balancesByCurrency, countedEntries, convert, parseRate, settlements, digitsFor, suggestTitles } from './money.js';
 
 const app = document.getElementById('app');
 const toastEl = document.getElementById('toast');
@@ -111,10 +111,14 @@ const swap = (path) => {
   replacing = true;
   location.replace(`#${path}`);
 };
+// Expenses, Balances and Activity sit side by side in a group; Expenses is the group's own address.
+const TABS = ['expenses', 'balances', 'activity'];
+const baseOf = (path) => path.replace(/\/(balances|activity)$/, '');
+const tabNumber = (path) => Math.max(0, TABS.indexOf(path.split('/')[3]));
 // Go up to `parent`, using real history when that's where we came from.
 function up(parent) {
   const prev = trail.at(-2);
-  if (prev && (prev === parent || prev === `${parent}/balances`)) history.back();
+  if (prev && baseOf(prev) === parent) history.back();
   else swap(parent);
 }
 
@@ -127,9 +131,9 @@ addEventListener('hashchange', () => {
   if (replacing) trail[trail.length - 1] = path;
   else if (trail.at(-2) === path) { trail.pop(); back = true; } else trail.push(path);
   replacing = false;
-  // Expenses and Balances sit side by side, so only the part below the switch moves.
-  const tabs = swapped && from.replace(/\/balances$/, '') === path.replace(/\/balances$/, '');
-  render(tabs ? { tab: path.endsWith('/balances') ? 1 : -1 } : { way: back || swapped ? -1 : 1 });
+  // Between tabs, only the part below the switch moves.
+  const tabs = swapped && baseOf(from) === baseOf(path);
+  render(tabs ? { tab: tabNumber(path) > tabNumber(from) ? 1 : -1 } : { way: back || swapped ? -1 : 1 });
   scrollTo(0, back ? scrolls[path] || 0 : 0);
 });
 
@@ -466,8 +470,8 @@ function groupScreen(g, tab) {
     : state === 'offline' ? 'Offline. Changes will sync when you’re back.'
       : state === 'error' ? 'Couldn’t sync. Your changes are safe here and will be retried.' : null;
 
-  // What you need to pay comes first. The Balances tab has the full list, so it isn't repeated there.
-  const lines = tab === 'balances' ? [] : plan.filter((p) => p.from === g.me || p.to === g.me).sort((a, b) => (b.from === g.me) - (a.from === g.me));
+  // What you need to pay comes first. The Balances tab has the full list, and Activity needs the room.
+  const lines = tab !== 'expenses' ? [] : plan.filter((p) => p.from === g.me || p.to === g.me).sort((a, b) => (b.from === g.me) - (a.from === g.me));
   const top = lines.length > 4 ? lines.slice(0, 3) : lines;
   return h('div', { class: 'screen' },
     h('section', { class: `hero ${moodOf(mine)}` },
@@ -483,8 +487,8 @@ function groupScreen(g, tab) {
       top.length < lines.length && h('button', { class: 'textbtn', type: 'button', onclick: () => swap(`${path}/balances`) }, `See all ${lines.length}`),
       joinSummary(g) && h('p', { class: 'note' }, joinSummary(g)),
       note && h('p', { class: 'note' }, note)),
-    segmented('View', [['expenses', 'Expenses'], ['balances', 'Balances']], tab, (v) => swap(v === 'balances' ? `${path}/balances` : path)),
-    tab === 'balances' ? balancesTab(g, nets, plan) : expensesTab(g),
+    segmented('View', [['expenses', 'Expenses'], ['balances', 'Balances'], ['activity', 'Activity']], tab, (v) => swap(v === 'expenses' ? path : `${path}/${v}`)),
+    tab === 'balances' ? balancesTab(g, nets, plan) : tab === 'activity' ? activityTab(g) : expensesTab(g),
     h('div', { class: 'dock' }, h('a', { class: 'btn primary', href: `#${path}/add` }, 'Add expense')));
 }
 
@@ -560,12 +564,83 @@ function balancesTab(g, nets, plan) {
     countedOf(g).length > 0 && h('p', null, h('a', { class: 'textbtn', href: `#/g/${g.id}/convert` }, 'Convert a currency')));
 }
 
+/* ---------- activity ---------- */
+
+const dayOf = (ms) => { const d = new Date(ms); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-'); };
+const factMoney = (g, f) => format(f.amount, currencyOf(g, f));
+
+function logTitle(g, r) {
+  const f = r.now;
+  const who = nameOf(g, r.by);
+  if (r.what === 'conversion') {
+    if (r.act === 'add') return `${who} converted ${f.from} to ${f.to}`;
+    return `${who} ${{ edit: 'changed', delete: 'undid', restore: 'brought back' }[r.act]} the ${f.from} to ${f.to} conversion`;
+  }
+  const verb = { add: r.what === 'payment' ? 'recorded' : 'added', edit: 'changed', delete: 'deleted', restore: 'restored' }[r.act];
+  return `${who} ${verb} ${r.what === 'payment' ? 'a payment' : r.act === 'edit' ? r.was.title : f.title}`;
+}
+
+const summaryOf = (g, what, f) => (what === 'conversion' ? rateText(f)
+  : what === 'payment' ? `${nameOf(g, f.from)} paid ${midName(g, f.to)} ${factMoney(g, f)}`
+    : `${factMoney(g, f)}, paid by ${midName(g, f.payer)}`);
+
+function logDetail(g, r) {
+  if (r.act !== 'edit') return summaryOf(g, r.what, r.now);
+  const { was, now } = r;
+  const person = (label, k) => was[k] !== now[k] && `${label} ${midName(g, now[k])}, not ${midName(g, was[k])}`;
+  return [
+    r.what === 'expense' && was.title !== now.title && `Renamed ${now.title}`,
+    r.what !== 'conversion' && factMoney(g, was) !== factMoney(g, now) && `${factMoney(g, was)} → ${factMoney(g, now)}`,
+    r.what === 'expense' && person('Paid by', 'payer'),
+    r.what === 'payment' && person('Paid by', 'from'),
+    r.what === 'payment' && person('Paid to', 'to'),
+    was.date !== now.date && `Date is now ${dateText(now.date, { day: 'numeric', month: 'short' })}`,
+    r.split && 'Split changed',
+    r.what === 'conversion' && was.future && !now.future && 'No longer covers new expenses',
+  ].filter(Boolean).join(' · ') || summaryOf(g, r.what, now);
+}
+
+function activityTab(g) {
+  const logs = store.records(g, 'log').sort((a, b) => b.at - a.at || b.t - a.t);
+  const latest = new Map();
+  for (const r of logs) if (!latest.has(r.of)) latest.set(r.of, r);
+  const restore = (id) => h('button', {
+    class: 'btn small', type: 'button', onclick: () => {
+      const rec = store.getGroup(g.id).records[id];
+      if (rec?.deleted) { store.change(g.id, { ...rec, deleted: undefined }); toast('Restored'); }
+    },
+  }, 'Restore');
+  // Deleted before this list existed, or by a phone that hasn't updated yet.
+  const lost = Object.values(g.records).filter((r) => r.deleted && ['expense', 'payment', 'conversion'].includes(r.kind) && latest.get(r.id)?.act !== 'delete').sort((a, b) => b.t - a.t);
+  if (!logs.length && !lost.length) return h('p', { class: 'empty' }, 'From now on, you’ll see here who added, changed or deleted what.');
+  const days = new Map();
+  for (const r of logs) days.set(dayOf(r.at), [...(days.get(dayOf(r.at)) || []), r]);
+  return h('div', { class: 'days' },
+    [...days].map(([date, list]) => h('section', null,
+      h('h2', { class: 'daylabel' }, dayLabel(date)),
+      h('ul', { class: 'list' }, list.map((r) => {
+        const rec = g.records[r.of];
+        const time = new Date(r.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+        const inside = [avatar(g, r.by), h('span', { class: 'grow' }, h('b', null, logTitle(g, r)), h('small', null, logDetail(g, r)), h('small', null, time))];
+        if (rec && !rec.deleted) return h('li', null, h('a', { class: 'row', href: `#/g/${g.id}/e/${r.of}` }, inside));
+        return h('li', { class: 'row' }, inside, rec && r.act === 'delete' && latest.get(r.of) === r && restore(r.of));
+      })))),
+    lost.length > 0 && h('section', null,
+      h('h2', { class: 'daylabel' }, 'Deleted earlier'),
+      h('ul', { class: 'list' }, lost.map((r) => h('li', { class: 'row' },
+        h('span', { class: 'grow' }, h('b', null, r.kind === 'conversion' ? `${r.from} converted to ${r.to}` : r.title || 'Payment'), h('small', null, summaryOf(g, r.kind, r))), restore(r.id)))),
+      h('p', { class: 'hint' }, 'There’s no record of who deleted these.')));
+}
+
 /* ---------- expense form ---------- */
 
+const listOf = (names) => (names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} others`
+  : names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
+
 function removeWithUndo(g, rec, label) {
-  store.put(g.id, { ...rec, deleted: true });
+  store.change(g.id, { ...rec, deleted: true });
   up(`/g/${g.id}`);
-  toast(`${label} deleted`, { label: 'Undo', run: () => store.put(g.id, { ...rec, deleted: undefined }) });
+  toast(`${label} deleted`, { label: 'Undo', run: () => store.change(g.id, { ...rec, deleted: undefined }) });
 }
 
 function expenseForm(g, rec) {
@@ -574,15 +649,19 @@ function expenseForm(g, rec) {
   // Someone removed from the group still appears on expenses they were part of.
   const ids = [...new Set([...membersOf(g).map((m) => m.id), ...(rec ? [rec.payer, ...Object.keys(rec.shares)] : [])])];
   let mode = rec?.mode || 'equal';
+  // A new expense starts with the currency and people of the last one added on this phone.
+  const last = { currency: undefined, without: [], ...g.last };
+  const known = rec ? [] : ids.filter((m) => last.without.includes(m));
+  const leftOut = known.length < ids.length ? known : [];
   const typed = { equal: {}, amount: {}, percent: {}, shares: {} };
   for (const m of ids) {
-    typed.equal[m] = rec ? Boolean(rec.shares[m]) : true;
+    typed.equal[m] = rec ? Boolean(rec.shares[m]) : !leftOut.includes(m);
     typed.amount[m] = ''; typed.percent[m] = ''; typed.shares[m] = '1';
   }
   if (rec && mode === 'amount') for (const m of ids) typed.amount[m] = rec.shares[m] ? toInput(rec.shares[m], startDigits) : '';
   if (rec && (mode === 'percent' || mode === 'shares')) for (const m of ids) typed[mode][m] = typeof rec.inputs?.[m] === 'string' ? rec.inputs[m] : '';
 
-  const amount = amountField(g, rec || {}, () => refresh());
+  const amount = amountField(g, rec || { currency: last.currency }, () => refresh());
   const payer = payerPicker(g, ids, rec?.payer || g.me, 'payer', 'Paid by');
   const list = h('ul', { class: 'list split' });
   const status = h('p', { class: 'splitstatus', role: 'status' });
@@ -614,6 +693,16 @@ function expenseForm(g, rec) {
   }
   build();
 
+  // People left out of the last expense are left out again, so say so where it can't be missed.
+  const same = leftOut.length > 0 && h('p', { class: 'same' }, h('span', { class: 'grow' }, `Without ${listOf(leftOut.map((m) => midName(g, m)))}, like last time`),
+    h('button', { class: 'textbtn', type: 'button', onclick: () => { for (const m of ids) typed.equal[m] = true; build(); same.remove(); } }, 'Include everyone'));
+  const titleInput = h('input', { name: 'title', maxlength: 100, autocomplete: 'off', enterkeyhint: 'done', placeholder: 'Dinner', value: rec?.title || '', oninput: () => suggest() });
+  const ideas = h('div', { class: 'ideas' });
+  const suggest = () => ideas.replaceChildren(...(rec ? [] : suggestTitles(store.records(g, 'expense'), titleInput.value)).map((title) => h('button', {
+    class: 'idea', type: 'button', onclick: () => { titleInput.value = title; suggest(); document.activeElement?.blur(); },
+  }, title)));
+  suggest();
+
   return h('form', {
     class: 'screen', onsubmit: (e) => {
       e.preventDefault();
@@ -627,13 +716,15 @@ function expenseForm(g, rec) {
       if (!payer.settleName()) return;
       const next = { id, kind: 'expense', title, amount: total(), payer: data.get('payer'), date: data.get('date'), mode, shares: r.shares, ...amount.tag() };
       if (mode === 'percent' || mode === 'shares') next.inputs = Object.fromEntries(Object.entries(typed[mode]).filter(([, v]) => v !== ''));
-      store.put(g.id, next);
+      store.change(g.id, next);
+      if (!rec) store.remember(g.id, { currency: next.currency, without: mode === 'equal' ? ids.filter((m) => !typed.equal[m]) : last.without });
       up(`/g/${g.id}`);
     },
   },
   topbar(rec ? 'Edit expense' : 'Add expense', `/g/${g.id}`),
   amount.el,
-  field('What for?', h('input', { name: 'title', maxlength: 100, autocomplete: 'off', placeholder: 'Dinner', value: rec?.title || '' })),
+  same,
+  h('div', null, field('What for?', titleInput), ideas),
   field('Date', h('input', { type: 'date', name: 'date', value: rec?.date || today() })),
   payer.el,
   h('h2', null, 'Split'),
@@ -702,7 +793,7 @@ function paymentForm(g, rec, preset = {}) {
       if (data.get('from') === data.get('to')) return toast('Pick two different people');
       if (!data.get('date')) return toast('Pick a date');
       if (!payer.settleName()) return;
-      store.put(g.id, { id: rec?.id || store.randomId(9), kind: 'payment', from: data.get('from'), to: data.get('to'), amount: value, date: data.get('date'), ...amount.tag() });
+      store.change(g.id, { id: rec?.id || store.randomId(9), kind: 'payment', from: data.get('from'), to: data.get('to'), amount: value, date: data.get('date'), ...amount.tag() });
       up(`/g/${g.id}`);
       toast('Payment recorded');
     },
@@ -832,9 +923,9 @@ function convertForm(g) {
       if (!picked.size && !future.checked) return toast('Pick at least one entry to convert');
       const rec = build();
       if ((rec.items || rec.except).length > 450) return toast('That’s too many at once. Convert them in smaller batches.');
-      store.put(g.id, rec);
+      store.change(g.id, rec);
       up(`/g/${g.id}`);
-      toast(`${rec.from} converted to ${rec.to}`, { label: 'Undo', run: () => store.put(g.id, { ...rec, deleted: true }) });
+      toast(`${rec.from} converted to ${rec.to}`, { label: 'Undo', run: () => store.change(g.id, { ...rec, deleted: true }) });
     },
   },
   topbar('Convert a currency', `/g/${g.id}`),
@@ -857,7 +948,7 @@ function conversionScreen(g, rule) {
   const original = (r) => g.records[r.id];
   const stopFuture = () => {
     const next = { ...rule, future: undefined, except: undefined, items: covered.map((r) => r.id) };
-    store.put(g.id, next);
+    store.change(g.id, next);
     render();
     toast(`New ${rule.from} expenses won’t be converted`);
   };
@@ -983,7 +1074,7 @@ function screen() {
     if (rec && !rec.deleted && rec.kind === 'payment') return paymentForm(g, rec);
     if (rec && !rec.deleted && rec.kind === 'conversion') return conversionScreen(g, rec);
   }
-  return groupScreen(g, page === 'balances' ? 'balances' : 'expenses');
+  return groupScreen(g, TABS.includes(page) ? page : 'expenses');
 }
 
 // Match the phone's status bar to the top of the screen.
@@ -1000,7 +1091,7 @@ function animate(el, g, { way, tab }) {
   if (tab || way) el.querySelectorAll('.axis i').forEach(motion.grow);
   el.querySelectorAll('[data-count]').forEach((n) => motion.count(n, n.dataset.count, Number(n.dataset.value), (v) => format(Math.abs(v), n.dataset.currency)));
   const rows = [...el.querySelectorAll('li[data-id]')];
-  if (g && el.querySelector('.days, .empty') && !current().endsWith('/balances')) {
+  if (g && el.querySelector('.days, .empty') && baseOf(current()) === current()) {
     const before = seen.get(g.id);
     if (before) rows.filter((li) => !before.has(li.dataset.id)).slice(0, 8).forEach(motion.open);
     seen.set(g.id, new Set(rows.map((li) => li.dataset.id)));
