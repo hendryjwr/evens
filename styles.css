@@ -217,3 +217,5 @@ fieldset > .hint { margin-top: .625rem; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
 .textlink { display: inline-block; padding: .25rem 0; color: var(--brand); font-weight: 600; }
+.fine { font-size: .75rem; }
+.fine:empty { display: none; }

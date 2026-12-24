@@ -744,8 +744,9 @@ function convertForm(g) {
   let baseIsFrom = true;
   const left = h('span', { class: 'ratecode' });
   const right = h('span', { class: 'ratecode' });
-  const rate = h('input', { inputmode: 'decimal', autocomplete: 'off', placeholder: 'Rate', oninput: () => { typed = rate.value.trim() !== ''; source.textContent = ''; refresh(); } });
+  const rate = h('input', { inputmode: 'decimal', autocomplete: 'off', placeholder: 'Rate', oninput: () => { typed = rate.value.trim() !== ''; source.textContent = ''; credit.textContent = ''; refresh(); } });
   const source = h('span', { role: 'status' });
+  const credit = h('p', { class: 'hint fine' });
   const google = h('a', { class: 'textlink', target: '_blank', rel: 'noopener noreferrer' }, 'Check on Google');
   let typed = false; // never overwrite a rate someone entered
   let turned = false; // or a direction they chose
@@ -797,12 +798,14 @@ function convertForm(g) {
     const [a, b] = baseIsFrom ? [from.value, to.value] : [to.value, from.value];
     rate.value = '';
     source.textContent = 'Getting today’s rate…';
+    credit.textContent = '';
     refresh();
     const found = await todaysRate(a, b);
     if (stale()) return;
     if (found && !turned && Number(found.rate) < 1) { turned = true; baseIsFrom = !baseIsFrom; lookUp(); return; }
     rate.value = found?.rate || '';
-    source.textContent = found ? `Filled in for you: rate from ${dateText(found.date, { day: 'numeric', month: 'short' })}, frankfurter.dev.` : 'Couldn’t get today’s rate. Type it in instead.';
+    source.textContent = found ? `Filled in for you: rate from ${dateText(found.date, { day: 'numeric', month: 'short' })}.` : 'Couldn’t get today’s rate. Type it in instead.';
+    credit.textContent = found ? 'Source: frankfurter.dev' : '';
     refresh();
   }
   function reset() {
@@ -840,7 +843,7 @@ function convertForm(g) {
     h('div', { class: 'rate' }, left, rate, right,
       h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Enter the rate the other way round', onclick: () => { baseIsFrom = !baseIsFrom; turned = true; if (typed) { refresh(); rate.focus(); } else lookUp(); } }, icon(ICONS.swap))),
     h('p', { class: 'hint' }, source, ' ', google),
-    h('p', { class: 'hint' }, 'You can type your own, or tap the arrows to enter it the other way round.'), problem),
+    h('p', { class: 'hint' }, 'You can type your own, or tap the arrows to enter it the other way round.'), credit, problem),
   h('div', { class: 'listhead' }, h('h2', null, 'Convert these'), toggle),
   list,
   h('div', { class: 'list' }, h('label', { class: 'row' }, future, h('span', { class: 'grow' }, h('b', null, 'Apply to all future expenses'), futureHint))),
