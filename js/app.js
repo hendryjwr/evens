@@ -908,7 +908,8 @@ function settings(g) {
     field('Group name', nameInput(meta, 'Group name', 80)),
     h('h2', null, 'People'),
     h('ul', { class: 'stack' }, membersOf(g).map((m) => h('li', { class: 'inline' }, avatar(g, m.id, store.syncEnabled && !hasJoined(g, m)),
-      h('div', { class: 'grow' }, nameInput(m, `Name of ${m.name}`, 40), store.syncEnabled && joinLabel(g, m)),
+      h('div', { class: 'grow' }, nameInput(m, `Name of ${m.name}`, 40),
+        h('small', { class: 'joinlabel' }, [store.syncEnabled && (hasJoined(g, m) ? 'Joined' : 'Not joined yet'), m.venmo && `Venmo @${m.venmo}`].filter(Boolean).join(' · '))),
       m.id === g.me ? h('span', { class: 'you' }, 'You')
         : h('button', {
           class: 'textbtn danger', type: 'button', onclick: () => {
@@ -931,6 +932,7 @@ function settings(g) {
         if (name === null) return toast('Venmo usernames are 5 to 30 letters, numbers, - or _');
         e.target.value = name || '';
         saveVenmo(store.getGroup(g.id), name);
+        render(); // shows it in the list above
         toast(name ? 'Venmo saved' : 'Venmo removed');
       },
     }), 'So friends can pay you in a couple of taps. Anyone with a link to your groups can see it.'),
