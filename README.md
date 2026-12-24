@@ -48,7 +48,8 @@ Create a group, tap **Invite** and send the link. To install it, open the link, 
   browser clears its storage.
 - **You run the database,** so you can see every group's data in Supabase.
 - **If two people edit the same expense at once,** the later edit wins.
-- **Currencies stay separate** until someone taps **Convert a currency** in Balances and types an exchange rate.
+- **Currencies stay separate** until someone taps **Convert a currency** in Balances and picks an exchange rate.
+  Today's rate is filled in from [Frankfurter](https://frankfurter.dev) (it only receives the two currency codes), and you can type your own.
   You pick which entries it covers and whether new ones use the rate too. Original amounts are kept and it can be undone.
 - **Evens records payments** but doesn't move money.
 - **Quiet spells.** Supabase pauses unused free projects. `keep-awake.yml` prevents that, but GitHub turns

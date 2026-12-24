@@ -1,5 +1,6 @@
 import * as store from './store.js';
 import * as motion from './motion.js';
+import { todaysRate } from './rates.js';
 import { format, toInput, parseDecimal, computeSplit, balances, balancesByCurrency, countedEntries, convert, parseRate, settlements, digitsFor } from './money.js';
 
 const app = document.getElementById('app');
@@ -696,7 +697,11 @@ function convertForm(g) {
   let baseIsFrom = true;
   const left = h('span', { class: 'ratecode' });
   const right = h('span', { class: 'ratecode' });
-  const rate = h('input', { inputmode: 'decimal', autocomplete: 'off', placeholder: 'Rate', oninput: () => refresh() });
+  const rate = h('input', { inputmode: 'decimal', autocomplete: 'off', placeholder: 'Rate', oninput: () => { typed = rate.value.trim() !== ''; source.textContent = ''; refresh(); } });
+  const source = h('span', { role: 'status' });
+  const google = h('a', { class: 'textlink', target: '_blank', rel: 'noopener noreferrer' }, 'Check on Google');
+  let typed = false; // never overwrite a rate someone entered
+  let turned = false; // or a direction they chose
   const problem = h('p', { class: 'splitstatus', role: 'status' });
   const list = h('ul', { class: 'list' });
   const toggle = h('button', { class: 'textbtn', type: 'button', onclick: () => {
@@ -727,6 +732,7 @@ function convertForm(g) {
     const [a, b] = baseIsFrom ? [from.value, to.value] : [to.value, from.value];
     left.textContent = `1 ${a} =`;
     right.textContent = b;
+    google.href = `https://www.google.com/search?q=${encodeURIComponent(`1 ${a} to ${b}`)}`;
     rate.setAttribute('aria-label', `How many ${currencyName(b)} for 1 ${currencyName(a)}`);
     toggle.textContent = picked.size < candidates.length ? 'Select all' : 'Select none';
     futureHint.textContent = `Anything added later in ${from.value} uses this rate too`;
@@ -737,8 +743,25 @@ function convertForm(g) {
     const mine = balancesByCurrency([...Object.values(g.records), build()], main).map(([c, net]) => [c, net[g.me] || 0]).filter(([, v]) => v);
     result.textContent = `Your balance after this: ${mine.length ? new Intl.ListFormat('en-GB').format(mine.map(([c, v]) => `you ${v > 0 ? 'are owed' : 'owe'} ${format(Math.abs(v), c)}`)) : 'all even'}.`;
   }
+  // Fills in today's rate, the way round that gives the easier number (1 USD = 20 MXN, not 1 MXN = 0.05 USD).
+  async function lookUp() {
+    const asked = `${from.value} ${to.value} ${baseIsFrom}`;
+    const stale = () => typed || asked !== `${from.value} ${to.value} ${baseIsFrom}`;
+    const [a, b] = baseIsFrom ? [from.value, to.value] : [to.value, from.value];
+    rate.value = '';
+    source.textContent = 'Getting today’s rate…';
+    refresh();
+    const found = await todaysRate(a, b);
+    if (stale()) return;
+    if (found && !turned && Number(found.rate) < 1) { turned = true; baseIsFrom = !baseIsFrom; lookUp(); return; }
+    rate.value = found?.rate || '';
+    source.textContent = found ? `Filled in for you: rate from ${dateText(found.date, { day: 'numeric', month: 'short' })}, frankfurter.dev.` : 'Couldn’t get today’s rate. Type it in instead.';
+    refresh();
+  }
   function reset() {
-    rate.value = ''; // an old rate would be wrong for a new pair
+    typed = false; // an old rate would be wrong for a new pair
+    turned = false;
+    baseIsFrom = true;
     candidates = entries.filter((r) => r.currency === from.value);
     picked = new Set(candidates.map((r) => r.id));
     list.replaceChildren(...candidates.map((r) => {
@@ -748,7 +771,7 @@ function convertForm(g) {
         h('span', { class: 'grow' }, h('b', null, entryTitle(g, r)), h('small', null, dayLabel(r.date))),
         h('span', { class: 'side' }, h('small', null, format(r.amount, r.currency)), cells[r.id])));
     }));
-    refresh();
+    lookUp();
   }
   reset();
 
@@ -768,8 +791,9 @@ function convertForm(g) {
   h('div', { class: 'pair' }, field('From', from), field('To', to)),
   h('fieldset', null, h('legend', { class: 'label' }, 'Exchange rate'),
     h('div', { class: 'rate' }, left, rate, right,
-      h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Enter the rate the other way round', onclick: () => { baseIsFrom = !baseIsFrom; refresh(); rate.focus(); } }, icon(ICONS.swap))),
-    h('p', { class: 'hint' }, 'Tap the arrows to enter the rate the other way round.'), problem),
+      h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Enter the rate the other way round', onclick: () => { baseIsFrom = !baseIsFrom; turned = true; if (typed) { refresh(); rate.focus(); } else lookUp(); } }, icon(ICONS.swap))),
+    h('p', { class: 'hint' }, source, ' ', google),
+    h('p', { class: 'hint' }, 'You can type your own, or tap the arrows to enter it the other way round.'), problem),
   h('div', { class: 'listhead' }, h('h2', null, 'Convert these'), toggle),
   list,
   h('div', { class: 'list' }, h('label', { class: 'row' }, future, h('span', { class: 'grow' }, h('b', null, 'Apply to all future expenses'), futureHint))),
