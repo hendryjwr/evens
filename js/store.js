@@ -51,7 +51,7 @@ export function createGroup(name, currency, me, others) {
   add({ id: 'meta', kind: 'group', name, currency });
   g.me = randomId(9);
   add({ id: g.me, kind: 'member', name: me });
-  for (const other of others) add({ id: randomId(9), kind: 'member', name: other });
+  for (const other of others) add({ id: randomId(9), kind: 'member', ...other }); // { name, open? }
   save(g);
   sync(g.id);
   return g;
@@ -73,9 +73,19 @@ export function put(gid, rec) {
 export function setMe(gid, memberId) {
   const g = groups.get(gid);
   g.me = memberId;
+  delete g.claim;
   save(g);
   emit(gid);
 }
+
+// Take an unnamed spot. The token tells us if another phone took it at the same moment and won.
+export function claim(gid, memberId, name) {
+  const g = groups.get(gid);
+  g.me = memberId;
+  g.claim = randomId(9);
+  put(gid, { ...g.records[memberId], name, open: undefined, by: g.claim });
+}
+export const lostSpot = (g) => Boolean(g.claim && g.records[g.me]?.by !== g.claim);
 
 export function forget(gid) {
   groups.delete(gid);

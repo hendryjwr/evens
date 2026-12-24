@@ -38,7 +38,8 @@ const nameOf = (g, id) => (id === g.me ? 'You' : g.records[id]?.name || 'Someone
 const midName = (g, id) => (id === g.me ? 'you' : nameOf(g, id));
 const metaOf = (g) => g.records.meta;
 const netOf = (g) => balances(Object.values(g.records));
-const byName = (a, b) => a.name.localeCompare(b.name);
+// Named people first, then unnamed spots ("Person 4") in number order.
+const byName = (a, b) => Boolean(a.open) - Boolean(b.open) || a.name.localeCompare(b.name, undefined, { numeric: true });
 const membersOf = (g) => store.records(g, 'member').sort((a, b) => (b.id === g.me) - (a.id === g.me) || byName(a, b));
 const tone = (v) => (v > 0 ? 'plus' : v < 0 ? 'minus' : 'even');
 
@@ -57,7 +58,10 @@ function coloursOf(g) {
   return out;
 }
 const initial = (name) => [...name][0].toUpperCase();
-const avatar = (g, id) => h('span', { class: `avatar c${coloursOf(g)[id] ?? 0}`, 'aria-hidden': 'true' }, initial(g.records[id]?.name || '?'));
+const avatar = (g, id) => {
+  const m = g.records[id];
+  return h('span', { class: `avatar ${m?.open ? 'open' : `c${coloursOf(g)[id] ?? 0}`}`, 'aria-hidden': 'true' }, m?.open ? m.name.replace(/\D+/, '') : initial(m?.name || '?'));
+};
 
 function dayLabel(ymd) {
   const days = Math.round((asDate(today()) - asDate(ymd)) / 864e5);
@@ -195,15 +199,28 @@ function home() {
 
 const CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'NZD', 'JPY', 'CHF', 'SEK', 'NOK', 'DKK', 'INR', 'SGD', 'HKD', 'MXN', 'BRL', 'ZAR', 'THB', 'KRW', 'CNY', 'PLN', 'CZK', 'IDR', 'PHP', 'MYR', 'VND', 'TRY', 'AED', 'ILS', 'COP'];
 
+const MAX_PEOPLE = 50;
+
 function newGroup() {
   const names = new Intl.DisplayNames(undefined, { type: 'currency' });
   const others = h('div', { class: 'stack' });
-  const addOther = (focus) => {
-    const input = h('input', { name: 'other', maxlength: 40, autocomplete: 'off', placeholder: 'Friend’s name', 'aria-label': 'Friend’s name' });
-    others.append(input);
-    if (focus) input.focus();
+  const headcount = h('output', { class: 'count', 'aria-live': 'polite' });
+  const inputs = [];
+  let count = 0;
+  const setCount = (n) => {
+    count = Math.min(MAX_PEOPLE, Math.max(2, n));
+    while (inputs.length < count - 1) {
+      const label = `Person ${inputs.length + 2}`;
+      inputs.push(h('input', { name: 'other', maxlength: 40, autocomplete: 'off', placeholder: `${label} (name optional)`, 'aria-label': `Name of ${label}, optional` }));
+    }
+    others.replaceChildren(...inputs.slice(0, count - 1)); // names typed into hidden rows come back
+    headcount.textContent = String(count);
+    fewer.disabled = count === 2;
+    more.disabled = count === MAX_PEOPLE;
   };
-  addOther(); addOther();
+  const fewer = h('button', { class: 'btn step', type: 'button', 'aria-label': 'One person fewer', onclick: () => setCount(count - 1) }, '−');
+  const more = h('button', { class: 'btn step', type: 'button', 'aria-label': 'One person more', onclick: () => setCount(count + 1) }, '+');
+  setCount(4);
   let last = 'USD';
   try { last = localStorage.getItem('evens:currency') || last; } catch { /* storage blocked */ }
   return h('form', {
@@ -213,8 +230,8 @@ function newGroup() {
       const name = data.get('name').trim();
       const me = data.get('me').trim();
       if (!name || !me) return toast('Add a group name and your name');
-      const friends = data.getAll('other').map((s) => s.trim()).filter(Boolean);
-      const lower = [me, ...friends].map((s) => s.toLowerCase());
+      const friends = data.getAll('other').map((s, i) => (s.trim() ? { name: s.trim() } : { name: `Person ${i + 2}`, open: true }));
+      const lower = [me, ...friends.map((f) => f.name)].map((s) => s.toLowerCase());
       if (new Set(lower).size !== lower.length) return toast('Two people have the same name. Add an initial?');
       localStorage.setItem('evens:currency', data.get('currency'));
       const g = store.createGroup(name, data.get('currency'), me, friends);
@@ -225,8 +242,10 @@ function newGroup() {
   field('Group name', h('input', { name: 'name', maxlength: 80, required: true, autocomplete: 'off', placeholder: 'Lisbon trip' })),
   field('Currency', h('select', { name: 'currency' }, CURRENCIES.map((c) => h('option', { value: c, selected: c === last }, `${c} · ${names.of(c)}`)))),
   field('Your name', h('input', { name: 'me', maxlength: 40, required: true, autocomplete: 'given-name' })),
-  h('fieldset', null, h('legend', { class: 'label' }, 'Friends'), others,
-    h('button', { class: 'textbtn', type: 'button', onclick: () => addOther(true) }, 'Add another person')),
+  h('div', { class: 'counter', role: 'group', 'aria-label': 'How many people, including you' },
+    h('span', { class: 'grow' }, h('b', null, 'How many people?'), h('small', null, 'Including you')), fewer, headcount, more),
+  h('fieldset', null, h('legend', { class: 'label' }, 'Who else is in?'), others,
+    h('p', { class: 'hint' }, 'Leave names blank if you like. Expenses split between everyone from the start, and friends pick their spot when they join.')),
   h('div', { class: 'dock' }, h('button', { class: 'btn primary' }, 'Create group')));
 }
 
@@ -263,25 +282,72 @@ function joining(id) {
 }
 
 function whoAreYou(g) {
+  const people = membersOf(g);
+  const openSpots = people.filter((m) => m.open);
+  let spot = openSpots[0];
+  const input = h('input', { name: 'name', maxlength: 40, placeholder: 'Your name', 'aria-label': 'Your name', autocomplete: 'given-name' });
+  const hint = h('p', { class: 'hint' });
+  const button = h('button', { class: 'btn' }, 'Join');
+  const rows = new Map();
+  const choose = (m) => {
+    spot = m;
+    for (const [id, row] of rows) row.setAttribute('aria-pressed', String(id === m?.id));
+    hint.textContent = m ? `You’ll take the ${m.name} spot, including its share of anything already added.`
+      : 'This adds one more person to the group. Expenses already added won’t change.';
+  };
+  const row = (m) => h('button', {
+    class: 'row', type: 'button', onclick: () => {
+      if (m.open) { choose(m); input.focus(); return; }
+      store.setMe(g.id, m.id);
+      render();
+    },
+  }, avatar(g, m.id), h('b', { class: 'grow' }, m.name), m.open && h('small', null, 'Not named yet'));
+  const list = h('ul', { class: 'list' }, people.map((m) => {
+    const el = row(m);
+    if (m.open) rows.set(m.id, el);
+    return h('li', null, el);
+  }));
+  choose(spot);
   return h('div', { class: 'screen' }, topbar(metaOf(g).name, '/'),
-    h('h2', { class: 'big' }, 'Which one are you?'),
-    h('ul', { class: 'list' }, membersOf(g).map((m) => h('li', null,
-      h('button', { class: 'row', type: 'button', onclick: () => store.setMe(g.id, m.id) }, avatar(g, m.id), h('b', { class: 'grow' }, m.name))))),
+    h('h2', { class: 'big' }, 'Which one are you?'), list,
+    h('h2', null, 'Not listed by name?'),
     h('form', {
-      class: 'inline', onsubmit: (e) => {
+      class: 'inline', onsubmit: async (e) => {
         e.preventDefault();
-        const id = addMember(g, e.target.elements.name.value);
-        if (id) store.setMe(g.id, id);
+        const name = input.value;
+        if (!freeName(g, name)) return;
+        button.disabled = true;
+        if (spot) await store.sync(g.id); // someone else may have just taken it
+        button.disabled = false;
+        const now = store.getGroup(g.id);
+        if (!now || !freeName(now, name)) return;
+        if (!spot) store.setMe(g.id, addMember(now, name));
+        else if (now.records[spot.id]?.open && !now.records[spot.id].deleted) store.claim(g.id, spot.id, name.trim());
+        else toast('Someone just took that spot. Pick another.');
+        render();
       },
-    }, h('input', { name: 'name', maxlength: 40, placeholder: 'I’m not listed. My name is…', 'aria-label': 'Your name' }), h('button', { class: 'btn' }, 'Join')));
+    }, input, button), hint);
 }
 
-function addMember(g, raw) {
+function freeName(g, raw) {
   const name = raw.trim();
-  if (!name) { toast('Type a name first'); return null; }
-  if (membersOf(g).some((m) => m.name.toLowerCase() === name.toLowerCase())) { toast(`${name} is already in the group`); return null; }
+  if (!name) { toast('Type a name first'); return false; }
+  if (membersOf(g).some((m) => m.name.toLowerCase() === name.toLowerCase())) { toast(`${name} is already in the group`); return false; }
+  return true;
+}
+
+// With no name, adds an unnamed spot for someone to claim later.
+function addMember(g, raw) {
+  let name = raw.trim();
+  const open = !name;
+  if (open) {
+    const taken = new Set(membersOf(g).map((m) => m.name.toLowerCase()));
+    let n = membersOf(g).length + 1;
+    while (taken.has(`person ${n}`)) n++;
+    name = `Person ${n}`;
+  } else if (!freeName(g, name)) return null;
   const id = store.randomId(9);
-  store.put(g.id, { id, kind: 'member', name });
+  store.put(g.id, { id, kind: 'member', name, ...(open && { open }) });
   return id;
 }
 
@@ -511,10 +577,12 @@ function settings(g) {
     ...store.records(g, 'payment').flatMap((r) => [r.from, r.to])]);
   const rename = (rec, input) => {
     const name = input.value.trim();
-    if (!name) { input.value = rec.name; return; }
-    if (name !== rec.name) { store.put(g.id, { ...g.records[rec.id], name }); toast('Saved'); }
+    const undo = () => { input.value = rec.open ? '' : rec.name; };
+    if (!name) return undo();
+    if (rec.kind === 'member' && name.toLowerCase() !== rec.name.toLowerCase() && !freeName(g, name)) return undo();
+    if (name !== rec.name) { store.put(g.id, { ...g.records[rec.id], name, open: undefined }); toast('Saved'); }
   };
-  const nameInput = (rec, label, max) => h('input', { value: rec.name, maxlength: max, 'aria-label': label, autocomplete: 'off', onchange: (e) => rename(rec, e.target) });
+  const nameInput = (rec, label, max) => h('input', { value: rec.open ? '' : rec.name, placeholder: rec.open ? `${rec.name} (not named yet)` : '', maxlength: max, 'aria-label': label, autocomplete: 'off', onchange: (e) => rename(rec, e.target) });
   return h('div', { class: 'screen' }, topbar('Group settings', path),
     field('Group name', nameInput(meta, 'Group name', 80)),
     h('h2', null, 'People'),
@@ -533,7 +601,7 @@ function settings(g) {
         e.preventDefault();
         if (addMember(g, e.target.elements.name.value)) { render(); app.querySelector('form [name=name]')?.focus(); }
       },
-    }, h('input', { name: 'name', maxlength: 40, placeholder: 'Add someone', 'aria-label': 'Add someone', autocomplete: 'off' }), h('button', { class: 'btn' }, 'Add')),
+    }, h('input', { name: 'name', maxlength: 40, placeholder: 'Add someone (name optional)', 'aria-label': 'Add someone, name optional', autocomplete: 'off' }), h('button', { class: 'btn' }, 'Add')),
     h('h2', null, 'This group'),
     h('div', { class: 'stack' },
       store.syncEnabled && h('button', { class: 'btn', type: 'button', onclick: () => share(g) }, 'Share group link'),
@@ -566,6 +634,10 @@ function screen() {
   if (root !== 'g' || !store.isGroupId(gid || '')) return home();
   const g = store.getGroup(gid);
   if (!g) return joining(gid);
+  if (store.lostSpot(g)) {
+    store.setMe(g.id, null);
+    toast('Someone else took that spot at the same time. Pick another.');
+  }
   if (!g.me || !g.records[g.me] || g.records[g.me].deleted) return whoAreYou(g);
   if (page === 'add') return expenseForm(g);
   if (page === 'pay') return paymentForm(g, null, { from: rest[0], to: rest[1], amount: Number(rest[2]) || 0 });
