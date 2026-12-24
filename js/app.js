@@ -58,10 +58,24 @@ function coloursOf(g) {
   return out;
 }
 const initial = (name) => [...name][0].toUpperCase();
-const avatar = (g, id) => {
+const avatar = (g, id, away) => {
   const m = g.records[id];
-  return h('span', { class: `avatar ${m?.open ? 'open' : `c${coloursOf(g)[id] ?? 0}`}`, 'aria-hidden': 'true' }, m?.open ? m.name.replace(/\D+/, '') : initial(m?.name || '?'));
+  return h('span', { class: `avatar ${away ? 'away ' : ''}${m?.open ? 'open' : `c${coloursOf(g)[id] ?? 0}`}`, 'aria-hidden': 'true' }, m?.open ? m.name.replace(/\D+/, '') : initial(m?.name || '?'));
 };
+
+const hasJoined = (g, m) => Boolean(m.joined) || m.id === g.me;
+const joinLabel = (g, m) => h('small', { class: 'joinlabel' }, hasJoined(g, m) ? 'Joined' : 'Not joined yet');
+
+// "3 of 5 joined. Waiting for Lily and Ricki." Nothing once everyone is in.
+function joinSummary(g) {
+  const people = membersOf(g);
+  const waiting = people.filter((m) => !hasJoined(g, m));
+  if (!store.syncEnabled || !waiting.length) return null;
+  const shown = waiting.filter((m) => !m.open).slice(0, 3).map((m) => m.name);
+  const rest = waiting.length - shown.length;
+  if (rest) shown.push(shown.length ? `${rest} ${rest === 1 ? 'other' : 'others'}` : `${rest} ${rest === 1 ? 'person' : 'people'}`);
+  return `${people.length - waiting.length} of ${people.length} joined. Waiting for ${new Intl.ListFormat('en-GB').format(shown)}.`;
+}
 
 function dayLabel(ymd) {
   const days = Math.round((asDate(today()) - asDate(ymd)) / 864e5);
@@ -330,12 +344,16 @@ function whoAreYou(g) {
       : 'This adds one more person to the group. Expenses already added won’t change.';
   };
   const row = (m) => h('button', {
-    class: 'row', type: 'button', onclick: () => {
+    class: 'row', type: 'button', onclick: async () => {
       if (m.open) { choose(m); input.focus(); return; }
+      await store.sync(g.id); // they may have joined a moment ago
+      const latest = store.getGroup(g.id)?.records[m.id];
+      if (!latest || latest.deleted) return render();
+      if (latest.joined && !confirm(`${latest.name} has already joined. Is this you on another phone?`)) return render();
       store.setMe(g.id, m.id);
       render();
     },
-  }, avatar(g, m.id), h('b', { class: 'grow' }, m.name), m.open && h('small', null, 'Not named yet'));
+  }, avatar(g, m.id), h('b', { class: 'grow' }, m.name), m.open ? h('small', null, 'Not named yet') : m.joined && h('small', null, 'Joined'));
   const list = h('ul', { class: 'list' }, people.map((m) => {
     const el = row(m);
     if (m.open) rows.set(m.id, el);
@@ -412,6 +430,7 @@ function groupScreen(g, tab) {
         return h('li', null, h('a', { href: `#${path}/pay/${p.from}/${p.to}/${p.amount}` }, avatar(g, other),
           h('span', { class: 'grow' }, p.from === g.me ? `Pay ${nameOf(g, other)}` : `${nameOf(g, other)} pays you`), h('b', null, money(p.amount)), h('span', { class: 'settle' }, 'Settle')));
       })),
+      joinSummary(g) && h('p', { class: 'note' }, joinSummary(g)),
       note && h('p', { class: 'note' }, note)),
     segmented('View', [['expenses', 'Expenses'], ['balances', 'Balances']], tab, (v) => swap(v === 'balances' ? `${path}/balances` : path)),
     tab === 'balances' ? balancesTab(g, net, plan, money) : expensesTab(g, money),
@@ -447,6 +466,7 @@ function expensesTab(g, money) {
 function balancesTab(g, net, plan, money) {
   const everyone = Object.keys(net).filter((id) => net[id] || !g.records[id]?.deleted)
     .sort((a, b) => net[b] - net[a] || nameOf(g, a).localeCompare(nameOf(g, b)));
+  const everyoneIn = membersOf(g).every((m) => hasJoined(g, m));
   const most = Math.max(1, ...Object.values(net).map(Math.abs));
   return h('div', null,
     h('h2', null, 'Who pays who'),
@@ -462,11 +482,13 @@ function balancesTab(g, net, plan, money) {
       const v = net[id];
       const bar = h('i', { class: tone(v) });
       bar.style.width = `${(Math.abs(v) / most) * 50}%`;
-      return h('li', { class: 'row' }, avatar(g, id),
+      const m = g.records[id];
+      const label = store.syncEnabled && !everyoneIn && m && !m.deleted;
+      return h('li', { class: 'row' }, avatar(g, id, label && !hasJoined(g, m)),
         h('span', { class: 'grow' },
           h('span', { class: 'line' }, h('b', null, nameOf(g, id)),
             h('span', { class: tone(v) }, v ? `${v > 0 ? (id === g.me ? 'are owed' : 'is owed') : (id === g.me ? 'owe' : 'owes')} ${money(Math.abs(v))}` : 'even')),
-          h('span', { class: 'axis', 'aria-hidden': 'true' }, bar)));
+          h('span', { class: 'axis', 'aria-hidden': 'true' }, bar), label && joinLabel(g, m)));
     })),
     h('p', null, h('a', { class: 'textbtn', href: `#/g/${g.id}/pay` }, 'Record a different payment')));
 }
@@ -620,12 +642,12 @@ function settings(g) {
     if (rec.kind === 'member' && name.toLowerCase() !== rec.name.toLowerCase() && !freeName(g, name)) return undo();
     if (name !== rec.name) { store.put(g.id, { ...g.records[rec.id], name, open: undefined }); toast('Saved'); }
   };
-  const nameInput = (rec, label, max) => h('input', { value: rec.open ? '' : rec.name, placeholder: rec.open ? `${rec.name} (not named yet)` : '', maxlength: max, 'aria-label': label, autocomplete: 'off', onchange: (e) => rename(rec, e.target) });
+  const nameInput = (rec, label, max) => h('input', { value: rec.open ? '' : rec.name, placeholder: rec.open ? `${rec.name} (no name)` : '', maxlength: max, 'aria-label': label, autocomplete: 'off', onchange: (e) => rename(rec, e.target) });
   return h('div', { class: 'screen' }, topbar('Group settings', path),
     field('Group name', nameInput(meta, 'Group name', 80)),
     h('h2', null, 'People'),
-    h('ul', { class: 'stack' }, membersOf(g).map((m) => h('li', { class: 'inline' }, avatar(g, m.id),
-      nameInput(m, `Name of ${m.name}`, 40),
+    h('ul', { class: 'stack' }, membersOf(g).map((m) => h('li', { class: 'inline' }, avatar(g, m.id, store.syncEnabled && !hasJoined(g, m)),
+      h('div', { class: 'grow' }, nameInput(m, `Name of ${m.name}`, 40), store.syncEnabled && joinLabel(g, m)),
       m.id === g.me ? h('span', { class: 'you' }, 'You')
         : h('button', {
           class: 'textbtn danger', type: 'button', onclick: () => {
@@ -644,7 +666,7 @@ function settings(g) {
     h('div', { class: 'stack' },
       store.syncEnabled && h('button', { class: 'btn', type: 'button', onclick: () => share(g) }, 'Invite with a link'),
       store.syncEnabled && h('p', { class: 'hint' }, 'Anyone with the link can see and change this group, so only send it to people in it.'),
-      h('button', { class: 'btn', type: 'button', onclick: () => { store.setMe(g.id, null); swap(path); } }, 'I’m a different person'),
+      h('button', { class: 'btn', type: 'button', onclick: () => { store.setMe(g.id, null, true); swap(path); } }, 'I’m a different person'),
       h('button', {
         class: 'btn', type: 'button', onclick: () => {
           const url = URL.createObjectURL(new Blob([`\ufeff${csvOf(g)}`], { type: 'text/csv' }));

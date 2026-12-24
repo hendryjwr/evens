@@ -50,7 +50,7 @@ export function createGroup(name, currency, me, others) {
   const add = (rec) => { g.records[rec.id] = { ...rec, t: Date.now() }; g.pending.push(rec.id); };
   add({ id: 'meta', kind: 'group', name, currency });
   g.me = randomId(9);
-  add({ id: g.me, kind: 'member', name: me });
+  add({ id: g.me, kind: 'member', name: me, joined: true });
   for (const other of others) add({ id: randomId(9), kind: 'member', ...other }); // { name, open? }
   save(g);
   sync(g.id);
@@ -70,12 +70,17 @@ export function put(gid, rec) {
   sync(gid);
 }
 
-export function setMe(gid, memberId) {
+// `leaving` is for someone who picked the wrong name: it frees that name up again.
+// (If its real owner has joined too, their phone marks it as joined at its next sync.)
+export function setMe(gid, memberId, leaving = false) {
   const g = groups.get(gid);
+  const old = g.records[g.me];
   g.me = memberId;
   delete g.claim;
   save(g);
   emit(gid);
+  if (leaving && old?.joined && !old.deleted) put(gid, { ...old, joined: undefined });
+  else sync(gid);
 }
 
 // Take an unnamed spot. The token tells us if another phone took it at the same moment and won.
@@ -83,7 +88,7 @@ export function claim(gid, memberId, name) {
   const g = groups.get(gid);
   g.me = memberId;
   g.claim = randomId(9);
-  put(gid, { ...g.records[memberId], name, open: undefined, by: g.claim });
+  put(gid, { ...g.records[memberId], name, open: undefined, joined: true, by: g.claim });
 }
 export const lostSpot = (g) => Boolean(g.claim && g.records[g.me]?.by !== g.claim);
 
@@ -145,6 +150,7 @@ export function sync(id) {
           job.again = true;
         } else g.since = rev;
         changed = merge(g, incoming) || changed;
+        if (!job.again && markJoined(g)) changed = true;
         save(g);
         if (g.pending.length) job.again = true;
       } while (job.again);
@@ -157,6 +163,15 @@ export function sync(id) {
     }
   })();
   return job.promise;
+}
+
+// Done straight after hearing from the server, so it never overwrites a newer edit.
+function markJoined(g) {
+  const m = g.records[g.me];
+  if (!m || m.deleted || m.open || m.joined || (g.claim && m.by !== g.claim)) return false;
+  g.records[m.id] = { ...m, joined: true, t: Math.max(Date.now(), m.t + 1) };
+  if (!g.pending.includes(m.id)) g.pending.push(m.id);
+  return true;
 }
 
 export const syncAll = () => Promise.all([...groups.keys()].map(sync));

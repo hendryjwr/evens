@@ -50,7 +50,7 @@ button, input, select { font: inherit; color: inherit; }
 .standing { padding: .5rem 0 .25rem; }
 .standing span { display: block; opacity: .88; }
 .standing strong { display: block; font-size: clamp(2.75rem, 15vw, 4rem); line-height: 1.05; font-weight: 700; letter-spacing: -.03em; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.hero .note { margin-top: .75rem; font-size: .875rem; opacity: .88; }
+.hero .note { margin-top: .625rem; font-size: .875rem; opacity: .88; }
 .mine { display: grid; gap: .5rem; margin-top: .875rem; }
 .mine a { display: flex; align-items: center; gap: .625rem; min-height: 3.25rem; padding: .375rem .5rem .375rem .625rem; border-radius: 1rem; background: rgb(0 0 0 / .18); text-decoration: none; }
 .mine .avatar { box-shadow: 0 0 0 2px rgb(255 255 255 / .9); }
@@ -83,6 +83,10 @@ form > .textbtn.danger { align-self: center; }
 .c0 { background: #c2410c; } .c1 { background: #0f766e; } .c2 { background: #1d4ed8; } .c3 { background: #7e22ce; }
 .c4 { background: #be185d; } .c5 { background: #4d7c0f; } .c6 { background: #0369a1; } .c7 { background: #92400e; }
 .avatar.open { background: none; color: var(--soft); border: 2px dashed var(--field); }
+.avatar.away { opacity: .45; }
+.joinlabel { display: block; }
+.row .joinlabel { margin-top: .25rem; }
+.inline .joinlabel { margin: .25rem 0 0 1rem; }
 .stackd { display: flex !important; align-items: center; margin-top: .5rem; }
 .stackd .avatar { width: 1.75rem; height: 1.75rem; font-size: .75rem; box-shadow: 0 0 0 2px var(--card); }
 .stackd .avatar + .avatar { margin-left: -.4rem; }

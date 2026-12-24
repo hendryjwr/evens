@@ -4,6 +4,7 @@ Split costs with friends on your phone. No ads, no accounts, works offline.
 
 - Split equally, by exact amounts, by percent or by shares
 - Set how many people are in from the start; names are optional and friends claim their spot when they join
+- See who has joined and who you're still waiting for
 - Simplifies who pays who, so debts that cancel out disappear
 - Share a group with a link; everyone sees changes within about 10 seconds
 - Edit or delete anything, record payments, download a CSV
