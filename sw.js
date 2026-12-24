@@ -2,7 +2,7 @@
 const VERSION = 'dev';
 const CACHE = `evens-${VERSION}`;
 const FILES = ['./', 'index.html', 'theme.css', 'styles.css', 'config.js', 'manifest.webmanifest',
-  'js/app.js', 'js/money.js', 'js/store.js', 'js/motion.js', 'js/rates.js', 'js/venmo.js', 'js/photos.js', 'icons/icon.svg', 'icons/papel-picado.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+  'js/app.js', 'js/money.js', 'js/store.js', 'js/motion.js', 'js/rates.js', 'js/venmo.js', 'js/photos.js', 'js/kinds.js', 'icons/icon.svg', 'icons/papel-picado.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();

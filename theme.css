@@ -6,5 +6,6 @@
   --brand: #c8126d; --accent: #ffc53d; --plus: #08705a; --minus: #b8321a;
   --hero-plus: #0a6f5a; --hero-minus: #bd3a1c; --hero-even: #c8126d;
   --shadow: 0 1px 2px rgb(80 24 50 / .06), 0 6px 20px rgb(120 50 40 / .08);
+  --eat: #ffe3a3; --eat-ink: #7a4300; --travel: #dbe5ff; --travel-ink: #1f4fc4; --see: #cfeee2; --see-ink: #08604d; --buy: #ffdbea; --buy-ink: #a80d5a;
   --bunting: url(icons/papel-picado.svg);
 }

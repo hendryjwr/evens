@@ -173,3 +173,14 @@ test('suggested names: most used first, then common ones, narrowed as you type',
   assert.deepEqual(suggestTitles(ex, 'ta'), ['taxi', 'Tacos']);
   assert.deepEqual(suggestTitles(ex, 'Tacos'), []);
 });
+
+test('pictures are guessed from whole words, in English and Spanish', async () => {
+  const { kindOf, PICTURES } = await import('../js/kinds.js');
+  const want = { 'Airport taxi': 'taxi', Uber: 'taxi', 'Tacos al pastor': 'food', 'Dinner @ Pujol!': 'food', Dinner: 'food', 'Café de olla': 'coffee', Margaritas: 'drinks',
+    'Hotel, 3 nights': 'bed', Airbnb: 'bed', 'Casa Gilardi': 'sights', Groceries: 'groceries', 'Flights to CDMX': 'plane', 'Xochimilco boat': 'boat', Tickets: 'tickets',
+    'Museo Frida Kahlo': 'sights', Farmacia: 'pharmacy', 'Bus to Oaxaca': 'train', Gin: 'drinks', Taxi: 'taxi', Cenote: 'beach',
+    // not fooled by part of a word
+    Carlos: 'other', Barbara: 'other', Ginger: 'other', Teamwork: 'other', '': 'other', '🎉': 'other' };
+  for (const [title, kind] of Object.entries(want)) assert.equal(kindOf(title), kind, title);
+  for (const kind of Object.values(want)) assert.ok(PICTURES[kind]);
+});

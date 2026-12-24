@@ -1,5 +1,6 @@
 import * as store from './store.js';
 import * as photos from './photos.js';
+import { kindOf, PICTURES } from './kinds.js';
 import * as motion from './motion.js';
 import { todaysRate } from './rates.js';
 import { parseVenmo, venmoLinks } from './venmo.js';
@@ -494,6 +495,12 @@ function groupScreen(g, tab) {
     h('div', { class: 'dock' }, h('a', { class: 'btn primary', href: `#${path}/add` }, 'Add expense')));
 }
 
+// What it was, with whoever paid in the corner.
+function picture(g, r) {
+  const kind = kindOf(r.title);
+  return h('span', { class: `kind k-${kind}`, 'aria-hidden': 'true' }, icon(PICTURES[kind]), avatar(g, r.payer));
+}
+
 function expensesTab(g) {
   const items = [...countedOf(g), ...store.records(g, 'conversion')]
     .sort((a, b) => b.date.localeCompare(a.date) || b.t - a.t);
@@ -524,7 +531,7 @@ function expensesTab(g) {
           ? [h('small', null, v > 0 ? 'you lent' : 'you borrowed'), h('b', null, money(Math.abs(v)))]
           : h('small', null, r.shares[g.me] ? 'just you' : 'not involved'));
       }
-      return h('li', { 'data-id': r.id }, h('a', { class: `row ${r.kind}`, href: `#/g/${g.id}/e/${r.id}` }, avatar(g, r.payer || r.from),
+      return h('li', { 'data-id': r.id }, h('a', { class: `row ${r.kind}`, href: `#/g/${g.id}/e/${r.id}` }, r.kind === 'payment' ? avatar(g, r.from) : picture(g, r),
         h('span', { class: 'grow' }, h('b', null, title), h('small', null, sub)), side));
     })))));
 }
