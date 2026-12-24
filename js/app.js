@@ -294,7 +294,7 @@ function joinScreen() {
   },
   topbar('Join a group', '/'),
   field('Group link', h('input', { name: 'link', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: 'Paste the link' }),
-    'Ask someone in the group to tap Share and send it to you.'),
+    'Ask someone in the group to tap Invite and send it to you.'),
   h('div', { class: 'dock' }, h('button', { class: 'btn primary' }, 'Join')));
 }
 
@@ -403,7 +403,7 @@ function groupScreen(g, tab) {
   return h('div', { class: 'screen' },
     h('section', { class: `hero ${tone(mine)}` },
       topbar(name, '/',
-        store.syncEnabled && h('button', { class: 'textbtn', type: 'button', onclick: () => share(g) }, 'Share'),
+        store.syncEnabled && h('button', { class: 'textbtn', type: 'button', onclick: () => share(g) }, 'Invite'),
         h('a', { class: 'iconbtn', href: `#${path}/settings`, 'aria-label': 'Group settings' }, icon(ICONS.gear))),
       h('p', { class: 'standing' }, h('span', null, mine > 0 ? 'You’re owed' : mine < 0 ? 'You owe' : 'Your balance'),
         h('strong', null, mine ? money(Math.abs(mine)) : 'All even')),
@@ -642,7 +642,7 @@ function settings(g) {
     }, h('input', { name: 'name', maxlength: 40, placeholder: 'Add someone (name optional)', 'aria-label': 'Add someone, name optional', autocomplete: 'off' }), h('button', { class: 'btn' }, 'Add')),
     h('h2', null, 'This group'),
     h('div', { class: 'stack' },
-      store.syncEnabled && h('button', { class: 'btn', type: 'button', onclick: () => share(g) }, 'Share group link'),
+      store.syncEnabled && h('button', { class: 'btn', type: 'button', onclick: () => share(g) }, 'Invite with a link'),
       store.syncEnabled && h('p', { class: 'hint' }, 'Anyone with the link can see and change this group, so only send it to people in it.'),
       h('button', { class: 'btn', type: 'button', onclick: () => { store.setMe(g.id, null); swap(path); } }, 'I’m a different person'),
       h('button', {

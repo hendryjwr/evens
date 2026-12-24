@@ -32,9 +32,9 @@ In the repository, open **Settings → Pages** and set **Source** to **GitHub Ac
 
 ### 3. Tell your friends
 
-Create a group, tap **Share** and send the link. To install it, open the link, then:
+Create a group, tap **Invite** and send the link. To install it, open the link, then:
 
-- **iPhone:** Share → Add to Home Screen. The installed app starts empty, so tap
+- **iPhone:** in Safari, tap Safari's own Share button → Add to Home Screen. The installed app starts empty, so tap
   **Join with a link** in it once and paste the group link.
 - **Android:** browser menu → Add to Home screen.
 
