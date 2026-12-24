@@ -1,8 +1,8 @@
 // The deploy workflow replaces "dev" with the commit id, so each release gets its own cache.
 const VERSION = 'dev';
 const CACHE = `evens-${VERSION}`;
-const FILES = ['./', 'index.html', 'styles.css', 'config.js', 'manifest.webmanifest',
-  'js/app.js', 'js/money.js', 'js/store.js', 'js/motion.js', 'js/rates.js', 'js/venmo.js', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+const FILES = ['./', 'index.html', 'theme.css', 'styles.css', 'config.js', 'manifest.webmanifest',
+  'js/app.js', 'js/money.js', 'js/store.js', 'js/motion.js', 'js/rates.js', 'js/venmo.js', 'icons/icon.svg', 'icons/papel-picado.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();
@@ -11,10 +11,24 @@ self.addEventListener('install', (e) => {
 });
 
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys()
-    .then((keys) => Promise.all(keys.filter((k) => k.startsWith('evens-') && k !== CACHE).map((k) => caches.delete(k))))
-    .then(() => self.clients.claim()));
+  e.waitUntil((async () => {
+    const old = (await caches.keys()).filter((k) => k.startsWith('evens-') && k !== CACHE);
+    await Promise.all(old.map((k) => caches.delete(k)));
+    await self.clients.claim();
+    if (old.length) refresh(await self.clients.matchAll({ type: 'window' }));
+  })());
 });
+
+// Pages open during an update still show the old version, so reload them, except where someone may be typing.
+// Changing the query makes it a real reload: with only a #, the browser would stay on the same page.
+function refresh(pages) {
+  for (const page of pages) {
+    const url = new URL(page.url);
+    if (/^#\/(new|join|g\/[^/]+\/(add|pay|e|convert|settings))/.test(url.hash)) continue;
+    url.search = `?v=${VERSION}`;
+    page.navigate(url.href).catch(() => {});
+  }
+}
 
 self.addEventListener('fetch', (e) => {
   if (VERSION === 'dev' || e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;

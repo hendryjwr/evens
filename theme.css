@@ -1,0 +1,10 @@
+/* The look of this trip: Mexico. Colours from Casa Gilardi's walls, plus a row of papel picado.
+   For another trip, change the values here, icons/papel-picado.svg (or set --bunting: none) and the app icon. */
+:root {
+  color-scheme: only light;
+  --bg: #fff6ec; --card: #fff; --ink: #32122f; --soft: #74566b; --line: #f3e3d8; --field: #a5868f; --track: #f8e4d6; --picked: #fff;
+  --brand: #c8126d; --accent: #ffc53d; --plus: #08705a; --minus: #b8321a;
+  --hero-plus: #0a6f5a; --hero-minus: #bd3a1c; --hero-even: #c8126d;
+  --shadow: 0 1px 2px rgb(80 24 50 / .06), 0 6px 20px rgb(120 50 40 / .08);
+  --bunting: url(icons/papel-picado.svg);
+}

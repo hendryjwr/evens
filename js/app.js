@@ -1031,6 +1031,8 @@ store.subscribe(function redraw() {
   render();
 });
 
+// Added by the service worker when it reloads the page after an update.
+if (location.search) history.replaceState(null, '', location.pathname + location.hash);
 // Only Apple's browsers have `standalone`. A home screen app there starts with empty storage, so its icon has to
 // remember the group: without a manifest, the icon keeps the address it was added from. Safari reads the manifest
 // as the page loads, so it can't be in index.html and removed here.

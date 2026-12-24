@@ -41,6 +41,11 @@ Create a group, tap **Invite** and send the link. To install it, open the link, 
   page, so the icon opens that group. The first time, tap your name again.
 - **Android:** browser menu → Add to Home screen.
 
+## Changing the look
+
+The colours are all in [`theme.css`](theme.css). The paper flags are `icons/papel-picado.svg`; set `--bunting: none` to
+remove them.
+
 ## Good to know
 
 - **The link is the key.** Anyone who has a group's link can see and change that group. There are no

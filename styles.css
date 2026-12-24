@@ -1,10 +1,4 @@
-:root {
-  color-scheme: only light;
-  --bg: #f3f5fb; --card: #fff; --ink: #151b35; --soft: #5a6280; --line: #e3e7f2; --field: #8a92ae; --track: #e1e6f3; --picked: #fff;
-  --brand: #2f49d1; --plus: #0a7552; --minus: #c0294c;
-  --hero-plus: #0b6b4d; --hero-minus: #b22a4b; --hero-even: #2f49d1;
-  --shadow: 0 1px 2px rgb(21 27 53 / .05), 0 6px 20px rgb(21 27 53 / .06);
-}
+/* Colours are in theme.css. */
 * { box-sizing: border-box; margin: 0; }
 body {
   background: var(--bg); color: var(--ink); -webkit-text-size-adjust: 100%;
@@ -33,11 +27,15 @@ button, input, select { font: inherit; color: inherit; }
 .screen div > h2 { margin: 1.25rem 0 .625rem; }
 .screen div > h2:first-child { margin-top: .25rem; }
 
-/* The coloured top: green when you're owed, raspberry when you owe, blue when even. */
+/* The coloured top: agave when you're owed, chilli when you owe, pink when even. */
 .hero {
-  margin: calc(-1 * env(safe-area-inset-top)) calc(-1 * var(--side)) 0; padding: env(safe-area-inset-top) var(--side) 1.25rem;
-  color: #fff; background: var(--hero-even); border-radius: 0 0 1.75rem 1.75rem;
+  margin: calc(-1 * env(safe-area-inset-top)) calc(-1 * var(--side)) 2.25rem; padding: env(safe-area-inset-top) var(--side) 1.25rem;
+  color: #fff; background: var(--hero-even); position: relative;
 }
+/* Paper flags hanging from the coloured top. */
+.hero::after, .intro::before { content: ""; height: 2.5rem; background: var(--bunting) center top / auto 100% repeat-x; pointer-events: none; }
+.hero::after { position: absolute; inset: 100% 0 auto; }
+.intro::before { position: absolute; inset: env(safe-area-inset-top) 0 auto; }
 .hero.plus { background: var(--hero-plus); }
 .hero.minus { background: var(--hero-minus); }
 .hero :focus-visible, .intro :focus-visible { outline-color: #fff; }
@@ -51,7 +49,7 @@ button, input, select { font: inherit; color: inherit; }
 .mine { display: grid; gap: .5rem; margin-top: .875rem; }
 .mine a { display: flex; align-items: center; gap: .625rem; min-height: 3.25rem; padding: .375rem .5rem .375rem .625rem; border-radius: 1rem; background: rgb(0 0 0 / .18); text-decoration: none; }
 .mine .avatar { box-shadow: 0 0 0 2px rgb(255 255 255 / .9); }
-.settle { padding: .375rem .75rem; border-radius: .7rem; background: #fff; color: #151b35; font-size: .875rem; font-weight: 600; }
+.settle { padding: .375rem .75rem; border-radius: .7rem; background: var(--accent); color: var(--ink); font-size: .875rem; font-weight: 600; }
 
 .topbar { display: flex; align-items: center; gap: .25rem; min-height: 3.5rem; margin: 0 -.5rem; }
 .screen > .topbar { position: sticky; top: 0; z-index: 2; background: var(--bg); }
@@ -202,13 +200,13 @@ fieldset > .hint { margin-top: .625rem; }
 .welcome { justify-content: center; padding-bottom: 4rem; }
 .welcome h1 { font-size: 1.75rem; line-height: 1.1; letter-spacing: -.02em; }
 .welcome p { color: var(--soft); font-size: 1.0625rem; margin-bottom: .5rem; }
-.intro { max-width: none; justify-content: flex-end; padding: 2rem max(1.5rem, calc(50% - 15rem)) max(2rem, env(safe-area-inset-bottom)); color: #fff; background: var(--hero-even); }
+.intro { position: relative; max-width: none; justify-content: flex-end; padding: 2rem max(1.5rem, calc(50% - 15rem)) max(2rem, env(safe-area-inset-bottom)); color: #fff; background: var(--hero-even); }
 .intro h1 { font-size: clamp(2.75rem, 13vw, 4rem); line-height: 1; letter-spacing: -.035em; }
 .intro p { color: #fff; opacity: .9; }
 .intro .btn { background: transparent; border-color: rgb(255 255 255 / .6); }
-.intro .btn.primary { background: #fff; border-color: #fff; color: #2338ad; }
+.intro .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--ink); }
 .mark { margin: auto 0; display: grid; gap: 1.25rem; }
-.intro .mark p { display: flex; align-items: center; gap: .75rem; margin: 0; padding: .875rem 1.25rem .875rem .875rem; border-radius: 1.25rem; background: #fff; color: #151b35; opacity: 1; font-size: 1.1875rem; font-weight: 500; }
+.intro .mark p { display: flex; align-items: center; gap: .75rem; margin: 0; padding: .875rem 1.25rem .875rem .875rem; border-radius: 1.25rem; background: #fff; color: var(--ink); opacity: 1; font-size: 1.1875rem; font-weight: 500; }
 .mark .avatar { width: 2.75rem; height: 2.75rem; font-size: 1.125rem; }
 
 #toast { position: fixed; z-index: 5; left: 1rem; right: 1rem; bottom: calc(5.75rem + env(safe-area-inset-bottom)); display: grid; justify-items: center; pointer-events: none; }
