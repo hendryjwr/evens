@@ -1032,9 +1032,10 @@ store.subscribe(function redraw() {
 });
 
 // Only Apple's browsers have `standalone`. A home screen app there starts with empty storage, so its icon has to
-// remember the group: without a manifest, the icon keeps the address it was added from.
-if ('standalone' in navigator) {
-  document.querySelector('link[rel=manifest]')?.remove();
+// remember the group: without a manifest, the icon keeps the address it was added from. Safari reads the manifest
+// as the page loads, so it can't be in index.html and removed here.
+if (!('standalone' in navigator)) document.head.append(h('link', { rel: 'manifest', href: 'manifest.webmanifest' }));
+else {
   // Added from a page inside the group (an expense, say): open the group itself.
   const group = navigator.standalone && /^\/g\/[^/]+(?=\/)/.exec(current());
   if (group) history.replaceState(null, '', `#${group[0]}`);
