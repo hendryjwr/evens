@@ -401,7 +401,7 @@ function whoAreYou(g) {
       store.setMe(g.id, m.id);
       render();
     },
-  }, avatar(g, m.id), h('b', { class: 'grow' }, m.name), m.open ? h('small', null, 'Not named yet') : m.joined && h('small', null, 'Joined'));
+  }, avatar(g, m.id), h('span', { class: 'grow' }, h('b', null, m.name), m.venmo && h('small', null, `@${m.venmo}`)), m.open ? h('small', null, 'Not named yet') : m.joined && h('small', null, 'Joined'));
   const list = h('ul', { class: 'list' }, people.map((m) => {
     const el = row(m);
     if (m.open) rows.set(m.id, el);
