@@ -1,0 +1,611 @@
+import * as store from './store.js';
+import { format, toInput, parseDecimal, computeSplit, balances, settlements, digitsFor } from './money.js';
+
+const app = document.getElementById('app');
+const toastEl = document.getElementById('toast');
+
+/* ---------- small helpers ---------- */
+
+// Builds elements; strings become text nodes, so names typed by others can't inject HTML.
+function h(tag, props, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'value' || k === 'checked') el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...children.flat(Infinity).filter((c) => c != null && c !== false));
+  return el;
+}
+
+const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const asDate = (ymd) => new Date(`${ymd}T12:00:00`);
+const dateText = (ymd, opts) => asDate(ymd).toLocaleDateString(undefined, opts);
+
+let toastTimer;
+function toast(message, action) {
+  clearTimeout(toastTimer);
+  const button = action && h('button', { type: 'button', onclick: () => { toastEl.replaceChildren(); action.run(); } }, action.label);
+  toastEl.replaceChildren(h('div', { class: 'toast' }, h('span', null, message), button));
+  toastTimer = setTimeout(() => toastEl.replaceChildren(), action ? 7000 : 3000);
+}
+
+const nameOf = (g, id) => (id === g.me ? 'You' : g.records[id]?.name || 'Someone');
+const midName = (g, id) => (id === g.me ? 'you' : nameOf(g, id));
+const metaOf = (g) => g.records.meta;
+const netOf = (g) => balances(Object.values(g.records));
+const byName = (a, b) => a.name.localeCompare(b.name);
+const membersOf = (g) => store.records(g, 'member').sort((a, b) => (b.id === g.me) - (a.id === g.me) || byName(a, b));
+const tone = (v) => (v > 0 ? 'plus' : v < 0 ? 'minus' : 'even');
+
+// Each person keeps one colour within a group.
+function coloursOf(g) {
+  const out = {};
+  const used = new Set();
+  for (const id of Object.keys(g.records).filter((k) => g.records[k].kind === 'member').sort()) {
+    let n = 0;
+    for (const c of id) n = (n * 31 + c.charCodeAt(0)) >>> 0;
+    n %= 8;
+    while (used.size < 8 && used.has(n)) n = (n + 1) % 8;
+    used.add(n);
+    out[id] = n;
+  }
+  return out;
+}
+const initial = (name) => [...name][0].toUpperCase();
+const avatar = (g, id) => h('span', { class: `avatar c${coloursOf(g)[id] ?? 0}`, 'aria-hidden': 'true' }, initial(g.records[id]?.name || '?'));
+
+function dayLabel(ymd) {
+  const days = Math.round((asDate(today()) - asDate(ymd)) / 864e5);
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  const sameYear = ymd.slice(0, 4) === today().slice(0, 4);
+  return dateText(ymd, { weekday: 'short', day: 'numeric', month: 'long', ...(sameYear ? {} : { year: 'numeric' }) });
+}
+
+/* ---------- navigation ---------- */
+
+const trail = [];
+const scrolls = {};
+let replacing = false;
+const current = () => location.hash.slice(1) || '/';
+const go = (path) => { location.hash = path; };
+const swap = (path) => {
+  if (path === current()) return render();
+  replacing = true;
+  location.replace(`#${path}`);
+};
+// Go up to `parent`, using real history when that's where we came from.
+function up(parent) {
+  const prev = trail.at(-2);
+  if (prev && (prev === parent || prev === `${parent}/balances`)) history.back();
+  else swap(parent);
+}
+
+addEventListener('hashchange', () => {
+  const path = current();
+  scrolls[trail.at(-1)] = scrollY;
+  let back = false;
+  if (replacing) trail[trail.length - 1] = path;
+  else if (trail.at(-2) === path) { trail.pop(); back = true; } else trail.push(path);
+  replacing = false;
+  render();
+  scrollTo(0, back ? scrolls[path] || 0 : 0);
+});
+
+/* ---------- shared pieces ---------- */
+
+function icon(path) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS(ns, 'path');
+  p.setAttribute('d', path);
+  svg.append(p);
+  return svg;
+}
+const ICONS = {
+  back: 'M15 5l-7 7 7 7',
+  arrow: 'M5 12h14M13 6l6 6-6 6',
+  gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 4.5v5M8 14.5v5',
+};
+
+function topbar(title, parent, ...actions) {
+  return h('header', { class: 'topbar' },
+    h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Back', onclick: () => up(parent) }, icon(ICONS.back)),
+    h('h1', null, title), h('div', { class: 'actions' }, actions));
+}
+
+const field = (label, input, hint) => h('label', { class: 'field' }, h('span', { class: 'label' }, label), input, hint && h('span', { class: 'hint' }, hint));
+
+function segmented(name, options, value, onchange) {
+  return h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': name }, options.map(([v, label]) => h('label', null,
+    h('input', { type: 'radio', name, value: v, checked: v === value, onchange: () => onchange(v) }), h('span', null, label))));
+}
+
+// Tappable names instead of a dropdown.
+function personPicker(g, ids, value, name, label) {
+  return h('fieldset', null, h('legend', { class: 'label' }, label),
+    h('div', { class: 'people' }, ids.map((id) => h('label', { class: 'person' },
+      h('input', { type: 'radio', name, value: id, checked: id === value }), h('span', null, avatar(g, id), nameOf(g, id))))));
+}
+
+function amountField(g, value, oninput) {
+  const { currency } = metaOf(g);
+  const symbol = new Intl.NumberFormat(undefined, { style: 'currency', currency, currencyDisplay: 'narrowSymbol' })
+    .formatToParts(0).find((p) => p.type === 'currency').value;
+  const digits = digitsFor(currency);
+  return h('label', { class: 'amount' }, h('span', { 'aria-hidden': 'true' }, symbol),
+    h('input', { name: 'amount', 'aria-label': `Amount in ${currency}`, inputmode: digits ? 'decimal' : 'numeric', autocomplete: 'off', placeholder: digits ? '0.00' : '0', value, oninput }));
+}
+
+async function share(g) {
+  const url = `${location.origin}${location.pathname}#/g/${g.id}`;
+  if (navigator.share) {
+    try { await navigator.share({ title: metaOf(g).name, text: `Join “${metaOf(g).name}” on Evens`, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(url); toast('Link copied. Send it to your friends.'); } catch { prompt('Copy this link:', url); }
+}
+
+/* ---------- home ---------- */
+
+function home() {
+  const groups = store.allGroups().sort((a, b) => metaOf(a).name.localeCompare(metaOf(b).name));
+  const totals = {};
+  for (const g of groups) {
+    const c = metaOf(g).currency;
+    totals[c] = (totals[c] || 0) + (netOf(g)[g.me] || 0);
+  }
+  const open = Object.entries(totals).filter(([, v]) => v);
+
+  if (!groups.length) {
+    return h('div', { class: 'screen welcome intro' },
+      h('div', { class: 'mark', 'aria-hidden': 'true' }, [['A', 'Alan paid', 3], ['S', 'Susie paid', 1]].map(([letter, text, colour]) => h('p', null,
+        h('span', { class: `avatar c${colour}` }, letter), h('span', { class: 'grow' }, text), h('b', null, format(6000, 'USD'))))),
+      h('h1', null, 'Split costs, stay friends.'),
+      h('p', null, 'Add what you paid, see who owes who, settle up. No ads and no accounts.'),
+      h('a', { class: 'btn primary', href: '#/new' }, 'Start a group'),
+      h('a', { class: 'btn', href: '#/join' }, 'Join with a link'));
+  }
+  const mood = !open.length ? 'even' : open.every(([, v]) => v > 0) ? 'plus' : open.every(([, v]) => v < 0) ? 'minus' : 'even';
+  return h('div', { class: 'screen' },
+    h('section', { class: `hero ${mood}` },
+      h('header', { class: 'homehead' }, h('h1', null, 'Evens'), h('a', { class: 'textbtn', href: '#/join' }, 'Join with a link')),
+      open.length
+        ? open.map(([c, v]) => h('p', { class: 'standing' }, h('span', null, v > 0 ? 'Overall, you’re owed' : 'Overall, you owe'), h('strong', null, format(Math.abs(v), c))))
+        : h('p', { class: 'standing' }, h('span', null, 'Across all your groups'), h('strong', null, 'All even'))),
+    h('h2', null, 'Groups'),
+    h('ul', { class: 'cards' }, groups.map((g) => {
+      const v = netOf(g)[g.me] || 0;
+      const people = membersOf(g);
+      return h('li', null, h('a', { class: 'row', href: `#/g/${g.id}` },
+        h('span', { class: 'grow' }, h('b', null, metaOf(g).name),
+          h('span', { class: 'stackd' }, people.slice(0, 5).map((m) => avatar(g, m.id)), people.length > 5 && h('small', null, `+${people.length - 5}`))),
+        h('span', { class: `side ${tone(v)}` }, v ? [h('small', null, v > 0 ? 'you’re owed' : 'you owe'), h('b', null, format(Math.abs(v), metaOf(g).currency))] : h('small', null, 'all even'))));
+    })),
+    h('div', { class: 'dock' }, h('a', { class: 'btn primary', href: '#/new' }, 'New group')));
+}
+
+/* ---------- new group / join ---------- */
+
+const CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'NZD', 'JPY', 'CHF', 'SEK', 'NOK', 'DKK', 'INR', 'SGD', 'HKD', 'MXN', 'BRL', 'ZAR', 'THB', 'KRW', 'CNY', 'PLN', 'CZK', 'IDR', 'PHP', 'MYR', 'VND', 'TRY', 'AED', 'ILS', 'COP'];
+
+function newGroup() {
+  const names = new Intl.DisplayNames(undefined, { type: 'currency' });
+  const others = h('div', { class: 'stack' });
+  const addOther = (focus) => {
+    const input = h('input', { name: 'other', maxlength: 40, autocomplete: 'off', placeholder: 'Friend’s name', 'aria-label': 'Friend’s name' });
+    others.append(input);
+    if (focus) input.focus();
+  };
+  addOther(); addOther();
+  let last = 'USD';
+  try { last = localStorage.getItem('evens:currency') || last; } catch { /* storage blocked */ }
+  return h('form', {
+    class: 'screen', onsubmit: (e) => {
+      e.preventDefault();
+      const data = new FormData(e.target);
+      const name = data.get('name').trim();
+      const me = data.get('me').trim();
+      if (!name || !me) return toast('Add a group name and your name');
+      const friends = data.getAll('other').map((s) => s.trim()).filter(Boolean);
+      const lower = [me, ...friends].map((s) => s.toLowerCase());
+      if (new Set(lower).size !== lower.length) return toast('Two people have the same name. Add an initial?');
+      localStorage.setItem('evens:currency', data.get('currency'));
+      const g = store.createGroup(name, data.get('currency'), me, friends);
+      swap(`/g/${g.id}`);
+    },
+  },
+  topbar('New group', '/'),
+  field('Group name', h('input', { name: 'name', maxlength: 80, required: true, autocomplete: 'off', placeholder: 'Lisbon trip' })),
+  field('Currency', h('select', { name: 'currency' }, CURRENCIES.map((c) => h('option', { value: c, selected: c === last }, `${c} · ${names.of(c)}`)))),
+  field('Your name', h('input', { name: 'me', maxlength: 40, required: true, autocomplete: 'given-name' })),
+  h('fieldset', null, h('legend', { class: 'label' }, 'Friends'), others,
+    h('button', { class: 'textbtn', type: 'button', onclick: () => addOther(true) }, 'Add another person')),
+  h('div', { class: 'dock' }, h('button', { class: 'btn primary' }, 'Create group')));
+}
+
+function joinScreen() {
+  return h('form', {
+    class: 'screen', onsubmit: (e) => {
+      e.preventDefault();
+      const id = /[A-Za-z0-9_-]{22,64}\/?$/.exec(new FormData(e.target).get('link').trim())?.[0].replace('/', '');
+      if (!id) return toast('That doesn’t look like a group link');
+      swap(`/g/${id}`);
+    },
+  },
+  topbar('Join a group', '/'),
+  field('Group link', h('input', { name: 'link', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: 'Paste the link' }),
+    'Ask someone in the group to tap Share and send it to you.'),
+  h('div', { class: 'dock' }, h('button', { class: 'btn primary' }, 'Join')));
+}
+
+function joining(id) {
+  const box = h('div', { class: 'screen welcome' }, h('p', null, 'Opening group…'));
+  store.join(id).then((result) => {
+    if (current().split('/')[2] !== id) return;
+    if (result === 'ok') return render();
+    const [title, text] = {
+      missing: ['Group not found', store.syncEnabled ? 'Check that the whole link was copied.' : 'This copy of Evens isn’t set up for sharing yet.'],
+      offline: ['You’re offline', 'Connect to the internet to open this group for the first time.'],
+      error: ['Couldn’t open the group', 'The sharing service didn’t respond properly. Try again in a minute.'],
+    }[result];
+    box.replaceChildren(h('h1', null, title), h('p', null, text),
+      result !== 'missing' && h('button', { class: 'btn primary', type: 'button', onclick: render }, 'Try again') || '',
+      h('a', { class: 'btn', href: '#/' }, 'Go to my groups'));
+  });
+  return box;
+}
+
+function whoAreYou(g) {
+  return h('div', { class: 'screen' }, topbar(metaOf(g).name, '/'),
+    h('h2', { class: 'big' }, 'Which one are you?'),
+    h('ul', { class: 'list' }, membersOf(g).map((m) => h('li', null,
+      h('button', { class: 'row', type: 'button', onclick: () => store.setMe(g.id, m.id) }, avatar(g, m.id), h('b', { class: 'grow' }, m.name))))),
+    h('form', {
+      class: 'inline', onsubmit: (e) => {
+        e.preventDefault();
+        const id = addMember(g, e.target.elements.name.value);
+        if (id) store.setMe(g.id, id);
+      },
+    }, h('input', { name: 'name', maxlength: 40, placeholder: 'I’m not listed. My name is…', 'aria-label': 'Your name' }), h('button', { class: 'btn' }, 'Join')));
+}
+
+function addMember(g, raw) {
+  const name = raw.trim();
+  if (!name) { toast('Type a name first'); return null; }
+  if (membersOf(g).some((m) => m.name.toLowerCase() === name.toLowerCase())) { toast(`${name} is already in the group`); return null; }
+  const id = store.randomId(9);
+  store.put(g.id, { id, kind: 'member', name });
+  return id;
+}
+
+/* ---------- group ---------- */
+
+function groupScreen(g, tab) {
+  const { name, currency } = metaOf(g);
+  const net = netOf(g);
+  const mine = net[g.me] || 0;
+  const path = `/g/${g.id}`;
+  const money = (v) => format(v, currency);
+  const plan = settlements(net);
+  const state = store.statusOf(g.id);
+  const note = !store.syncEnabled ? 'Saved on this phone only'
+    : state === 'offline' ? 'Offline. Changes will sync when you’re back.'
+      : state === 'error' ? 'Couldn’t sync. Your changes are safe here and will be retried.' : null;
+
+  const lines = plan.filter((p) => p.from === g.me || p.to === g.me);
+  return h('div', { class: 'screen' },
+    h('section', { class: `hero ${tone(mine)}` },
+      topbar(name, '/',
+        store.syncEnabled && h('button', { class: 'textbtn', type: 'button', onclick: () => share(g) }, 'Share'),
+        h('a', { class: 'iconbtn', href: `#${path}/settings`, 'aria-label': 'Group settings' }, icon(ICONS.gear))),
+      h('p', { class: 'standing' }, h('span', null, mine > 0 ? 'You’re owed' : mine < 0 ? 'You owe' : 'Your balance'),
+        h('strong', null, mine ? money(Math.abs(mine)) : 'All even')),
+      lines.length > 0 && h('ul', { class: 'mine' }, lines.map((p) => {
+        const other = p.from === g.me ? p.to : p.from;
+        return h('li', null, h('a', { href: `#${path}/pay/${p.from}/${p.to}/${p.amount}` }, avatar(g, other),
+          h('span', { class: 'grow' }, p.from === g.me ? `Pay ${nameOf(g, other)}` : `${nameOf(g, other)} pays you`), h('b', null, money(p.amount)), h('span', { class: 'settle' }, 'Settle')));
+      })),
+      note && h('p', { class: 'note' }, note)),
+    segmented('View', [['expenses', 'Expenses'], ['balances', 'Balances']], tab, (v) => swap(v === 'balances' ? `${path}/balances` : path)),
+    tab === 'balances' ? balancesTab(g, net, plan, money) : expensesTab(g, money),
+    h('div', { class: 'dock' }, h('a', { class: 'btn primary', href: `#${path}/add` }, 'Add expense')));
+}
+
+function expensesTab(g, money) {
+  const items = [...store.records(g, 'expense'), ...store.records(g, 'payment')]
+    .sort((a, b) => b.date.localeCompare(a.date) || b.t - a.t);
+  if (!items.length) return h('p', { class: 'empty' }, 'Nothing here yet. Add the first thing someone paid for.');
+  const days = Map.groupBy ? Map.groupBy(items, (r) => r.date) : items.reduce((m, r) => m.set(r.date, [...(m.get(r.date) || []), r]), new Map());
+  return h('div', { class: 'days' }, [...days].map(([date, list]) => h('section', null,
+    h('h2', { class: 'daylabel' }, dayLabel(date)),
+    h('ul', { class: 'list' }, list.map((r) => {
+      let title; let sub; let side;
+      if (r.kind === 'payment') {
+        title = `${nameOf(g, r.from)} paid ${midName(g, r.to)}`;
+        sub = 'Payment';
+        side = h('span', { class: 'side even' }, h('b', null, money(r.amount)));
+      } else {
+        title = r.title;
+        sub = `${nameOf(g, r.payer)} paid ${money(r.amount)}`;
+        const v = (r.payer === g.me ? r.amount : 0) - (r.shares[g.me] || 0);
+        side = h('span', { class: `side ${tone(v)}` }, v
+          ? [h('small', null, v > 0 ? 'you lent' : 'you borrowed'), h('b', null, money(Math.abs(v)))]
+          : h('small', null, r.shares[g.me] ? 'just you' : 'not involved'));
+      }
+      return h('li', null, h('a', { class: `row ${r.kind}`, href: `#/g/${g.id}/e/${r.id}` }, avatar(g, r.payer || r.from),
+        h('span', { class: 'grow' }, h('b', null, title), h('small', null, sub)), side));
+    })))));
+}
+
+function balancesTab(g, net, plan, money) {
+  const everyone = Object.keys(net).filter((id) => net[id] || !g.records[id]?.deleted)
+    .sort((a, b) => net[b] - net[a] || nameOf(g, a).localeCompare(nameOf(g, b)));
+  const most = Math.max(1, ...Object.values(net).map(Math.abs));
+  return h('div', null,
+    h('h2', null, 'Who pays who'),
+    plan.length ? [
+      h('ul', { class: 'list' }, plan.map((p) => h('li', { class: 'row' },
+        h('span', { class: 'flow' }, avatar(g, p.from), icon(ICONS.arrow), avatar(g, p.to)),
+        h('span', { class: 'grow' }, h('b', null, `${nameOf(g, p.from)} ${p.from === g.me ? 'pay' : 'pays'} ${midName(g, p.to)}`), h('span', { class: 'sum' }, money(p.amount))),
+        h('a', { class: 'btn small', href: `#/g/${g.id}/pay/${p.from}/${p.to}/${p.amount}` }, 'Settle')))),
+      h('p', { class: 'hint' }, 'Debts are simplified: ones that cancel out are removed, so there are fewer payments to make.'),
+    ] : h('p', { class: 'empty' }, 'Everyone’s even. Nothing to pay.'),
+    h('h2', null, 'Balances'),
+    h('ul', { class: 'list' }, everyone.map((id) => {
+      const v = net[id];
+      const bar = h('i', { class: tone(v) });
+      bar.style.width = `${(Math.abs(v) / most) * 50}%`;
+      return h('li', { class: 'row' }, avatar(g, id),
+        h('span', { class: 'grow' },
+          h('span', { class: 'line' }, h('b', null, nameOf(g, id)),
+            h('span', { class: tone(v) }, v ? `${v > 0 ? (id === g.me ? 'are owed' : 'is owed') : (id === g.me ? 'owe' : 'owes')} ${money(Math.abs(v))}` : 'even')),
+          h('span', { class: 'axis', 'aria-hidden': 'true' }, bar)));
+    })),
+    h('p', null, h('a', { class: 'textbtn', href: `#/g/${g.id}/pay` }, 'Record a different payment')));
+}
+
+/* ---------- expense form ---------- */
+
+function removeWithUndo(g, rec, label) {
+  store.put(g.id, { ...rec, deleted: true });
+  up(`/g/${g.id}`);
+  toast(`${label} deleted`, { label: 'Undo', run: () => store.put(g.id, { ...rec, deleted: undefined }) });
+}
+
+function expenseForm(g, rec) {
+  const { currency } = metaOf(g);
+  const digits = digitsFor(currency);
+  const id = rec?.id || store.randomId(9);
+  // Someone removed from the group still appears on expenses they were part of.
+  const ids = [...new Set([...membersOf(g).map((m) => m.id), ...(rec ? [rec.payer, ...Object.keys(rec.shares)] : [])])];
+  let mode = rec?.mode || 'equal';
+  const typed = { equal: {}, amount: {}, percent: {}, shares: {} };
+  for (const m of ids) {
+    typed.equal[m] = rec ? Boolean(rec.shares[m]) : true;
+    typed.amount[m] = ''; typed.percent[m] = ''; typed.shares[m] = '1';
+  }
+  if (rec && mode === 'amount') for (const m of ids) typed.amount[m] = rec.shares[m] ? toInput(rec.shares[m], digits) : '';
+  if (rec && (mode === 'percent' || mode === 'shares')) for (const m of ids) typed[mode][m] = typeof rec.inputs?.[m] === 'string' ? rec.inputs[m] : '';
+
+  const amount = amountField(g, rec ? toInput(rec.amount, digits) : '', () => refresh());
+  const amountInput = amount.querySelector('input');
+  const list = h('ul', { class: 'list split' });
+  const status = h('p', { class: 'splitstatus', role: 'status' });
+  const cells = {};
+
+  const total = () => parseDecimal(amountInput.value, digits);
+  const result = () => computeSplit(mode, total() || 0, typed[mode], digits, id);
+
+  function refresh() {
+    const r = result();
+    for (const m of ids) cells[m].textContent = r.shares && total() ? format(r.shares[m] || 0, currency) : '';
+    const left = r.left && (mode === 'percent' ? `${Math.abs(r.left) / 100}%` : format(Math.abs(r.left), currency));
+    status.textContent = !total() ? '' : r.error || (left ? `${left} ${r.left > 0 ? 'left to assign' : 'too much'}` : '');
+  }
+  function build() {
+    list.replaceChildren(...ids.map((m) => {
+      cells[m] = h('span', { class: 'share' });
+      if (mode === 'equal') {
+        return h('li', null, h('label', { class: 'row' },
+          h('input', { type: 'checkbox', checked: typed.equal[m], onchange: (e) => { typed.equal[m] = e.target.checked; refresh(); } }),
+          avatar(g, m), h('b', { class: 'grow' }, nameOf(g, m)), cells[m]));
+      }
+      return h('li', null, h('label', { class: 'row' }, avatar(g, m), h('b', { class: 'grow' }, nameOf(g, m)), mode === 'amount' ? null : cells[m],
+        h('input', { class: 'mini', inputmode: 'decimal', autocomplete: 'off', placeholder: '0', value: typed[mode][m], oninput: (e) => { typed[mode][m] = e.target.value.trim(); refresh(); } }),
+        mode === 'percent' ? h('span', { class: 'unit' }, '%') : null));
+    }));
+    refresh();
+  }
+  build();
+
+  return h('form', {
+    class: 'screen', onsubmit: (e) => {
+      e.preventDefault();
+      const data = new FormData(e.target);
+      const title = data.get('title').trim();
+      if (!total()) { amountInput.focus(); return toast('Enter an amount'); }
+      if (!title) { e.target.elements.title.focus(); return toast('What was it for?'); }
+      if (!data.get('date')) return toast('Pick a date');
+      const r = result();
+      if (!r.shares) return toast(r.error || status.textContent);
+      const next = { id, kind: 'expense', title, amount: total(), payer: data.get('payer'), date: data.get('date'), mode, shares: r.shares };
+      if (mode === 'percent' || mode === 'shares') next.inputs = Object.fromEntries(Object.entries(typed[mode]).filter(([, v]) => v !== ''));
+      store.put(g.id, next);
+      up(`/g/${g.id}`);
+    },
+  },
+  topbar(rec ? 'Edit expense' : 'Add expense', `/g/${g.id}`),
+  amount,
+  field('What for?', h('input', { name: 'title', maxlength: 100, autocomplete: 'off', placeholder: 'Dinner', value: rec?.title || '' })),
+  field('Date', h('input', { type: 'date', name: 'date', value: rec?.date || today() })),
+  personPicker(g, ids, rec?.payer || g.me, 'payer', 'Paid by'),
+  h('h2', null, 'Split'),
+  segmented('Split', [['equal', 'Equally'], ['amount', 'Amounts'], ['percent', 'Percent'], ['shares', 'Shares']], mode, (v) => { mode = v; build(); }),
+  list, status,
+  rec && h('button', { class: 'textbtn danger', type: 'button', onclick: () => removeWithUndo(g, rec, 'Expense') }, 'Delete expense'),
+  h('div', { class: 'dock' }, h('button', { class: 'btn primary' }, rec ? 'Save changes' : 'Add expense')));
+}
+
+/* ---------- payment form ---------- */
+
+function paymentForm(g, rec, preset = {}) {
+  const digits = digitsFor(metaOf(g).currency);
+  const start = rec || preset;
+  const ids = [...new Set([...membersOf(g).map((m) => m.id), start.from, start.to].filter((m) => g.records[m]))];
+  const from = start.from || g.me;
+  const to = start.to || ids.find((m) => m !== from);
+  const amount = amountField(g, start.amount ? toInput(start.amount, digits) : '');
+  return h('form', {
+    class: 'screen', onsubmit: (e) => {
+      e.preventDefault();
+      const data = new FormData(e.target);
+      const value = parseDecimal(data.get('amount'), digits);
+      if (!value) return toast('Enter an amount');
+      if (data.get('from') === data.get('to')) return toast('Pick two different people');
+      if (!data.get('date')) return toast('Pick a date');
+      store.put(g.id, { id: rec?.id || store.randomId(9), kind: 'payment', from: data.get('from'), to: data.get('to'), amount: value, date: data.get('date') });
+      up(`/g/${g.id}`);
+      toast('Payment recorded');
+    },
+  },
+  topbar(rec ? 'Edit payment' : 'Record a payment', `/g/${g.id}`),
+  amount,
+  personPicker(g, ids, from, 'from', 'Who paid'),
+  personPicker(g, ids, to, 'to', 'Paid to'),
+  field('Date', h('input', { type: 'date', name: 'date', value: start.date || today() })),
+  h('p', { class: 'hint' }, 'This only records the payment. Send the money however you normally do.'),
+  rec && h('button', { class: 'textbtn danger', type: 'button', onclick: () => removeWithUndo(g, rec, 'Payment') }, 'Delete payment'),
+  h('div', { class: 'dock' }, h('button', { class: 'btn primary' }, rec ? 'Save changes' : 'Record payment')));
+}
+
+/* ---------- settings ---------- */
+
+function csvOf(g) {
+  const ids = Object.values(g.records).filter((r) => r.kind === 'member').sort(byName).map((m) => m.id);
+  const { currency } = metaOf(g);
+  const digits = digitsFor(currency);
+  // A leading ' stops spreadsheets from running text that looks like a formula.
+  const text = (s) => `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replaceAll('"', '""')}"`;
+  const real = (id) => g.records[id]?.name || 'Someone';
+  const rows = [['Date', 'Description', 'Paid by', `Amount (${currency})`, ...ids.map((id) => text(`${real(id)} balance change`))].join(',')];
+  const items = [...store.records(g, 'expense'), ...store.records(g, 'payment')].sort((a, b) => a.date.localeCompare(b.date) || a.t - b.t);
+  for (const r of items) {
+    const net = balances([r]);
+    rows.push([r.date, text(r.kind === 'payment' ? `Payment to ${real(r.to)}` : r.title), text(real(r.payer || r.from)), toInput(r.amount, digits),
+      ...ids.map((id) => toInput(net[id] || 0, digits))].join(','));
+  }
+  return rows.join('\r\n');
+}
+
+function settings(g) {
+  const path = `/g/${g.id}`;
+  const meta = metaOf(g);
+  const used = new Set([...store.records(g, 'expense').flatMap((r) => [r.payer, ...Object.keys(r.shares)]),
+    ...store.records(g, 'payment').flatMap((r) => [r.from, r.to])]);
+  const rename = (rec, input) => {
+    const name = input.value.trim();
+    if (!name) { input.value = rec.name; return; }
+    if (name !== rec.name) { store.put(g.id, { ...g.records[rec.id], name }); toast('Saved'); }
+  };
+  const nameInput = (rec, label, max) => h('input', { value: rec.name, maxlength: max, 'aria-label': label, autocomplete: 'off', onchange: (e) => rename(rec, e.target) });
+  return h('div', { class: 'screen' }, topbar('Group settings', path),
+    field('Group name', nameInput(meta, 'Group name', 80)),
+    h('h2', null, 'People'),
+    h('ul', { class: 'stack' }, membersOf(g).map((m) => h('li', { class: 'inline' }, avatar(g, m.id),
+      nameInput(m, `Name of ${m.name}`, 40),
+      m.id === g.me ? h('span', { class: 'you' }, 'You')
+        : h('button', {
+          class: 'textbtn danger', type: 'button', onclick: () => {
+            if (used.has(m.id)) return toast(`${m.name} is part of an expense, so they can’t be removed`);
+            store.put(g.id, { ...g.records[m.id], deleted: true });
+            render();
+          },
+        }, 'Remove')))),
+    h('form', {
+      class: 'inline', onsubmit: (e) => {
+        e.preventDefault();
+        if (addMember(g, e.target.elements.name.value)) { render(); app.querySelector('form [name=name]')?.focus(); }
+      },
+    }, h('input', { name: 'name', maxlength: 40, placeholder: 'Add someone', 'aria-label': 'Add someone', autocomplete: 'off' }), h('button', { class: 'btn' }, 'Add')),
+    h('h2', null, 'This group'),
+    h('div', { class: 'stack' },
+      store.syncEnabled && h('button', { class: 'btn', type: 'button', onclick: () => share(g) }, 'Share group link'),
+      store.syncEnabled && h('p', { class: 'hint' }, 'Anyone with the link can see and change this group, so only send it to people in it.'),
+      h('button', { class: 'btn', type: 'button', onclick: () => { store.setMe(g.id, null); swap(path); } }, 'I’m a different person'),
+      h('button', {
+        class: 'btn', type: 'button', onclick: () => {
+          const url = URL.createObjectURL(new Blob([`\ufeff${csvOf(g)}`], { type: 'text/csv' }));
+          h('a', { href: url, download: `${meta.name.replace(/[^\p{L}\p{N}]+/gu, '-')}.csv` }).click();
+          setTimeout(() => URL.revokeObjectURL(url), 10000);
+        },
+      }, 'Download as spreadsheet (CSV)'),
+      h('button', {
+        class: 'btn danger', type: 'button', onclick: () => {
+          const lost = !store.syncEnabled || g.pending.length;
+          if (!confirm(lost ? `Delete “${meta.name}”? It has data saved only on this phone, and this can’t be undone.`
+            : `Remove “${meta.name}” from this phone? Friends keep it, and you can rejoin with the group link.`)) return;
+          store.forget(g.id);
+          swap('/');
+        },
+      }, 'Remove from this phone')));
+}
+
+/* ---------- router ---------- */
+
+function screen() {
+  const [, root, gid, page, ...rest] = current().split('/');
+  if (root === 'new') return newGroup();
+  if (root === 'join') return joinScreen();
+  if (root !== 'g' || !store.isGroupId(gid || '')) return home();
+  const g = store.getGroup(gid);
+  if (!g) return joining(gid);
+  if (!g.me || !g.records[g.me] || g.records[g.me].deleted) return whoAreYou(g);
+  if (page === 'add') return expenseForm(g);
+  if (page === 'pay') return paymentForm(g, null, { from: rest[0], to: rest[1], amount: Number(rest[2]) || 0 });
+  if (page === 'settings') return settings(g);
+  if (page === 'e') {
+    const rec = g.records[rest[0]];
+    if (rec && !rec.deleted && rec.kind === 'expense') return expenseForm(g, rec);
+    if (rec && !rec.deleted && rec.kind === 'payment') return paymentForm(g, rec);
+  }
+  return groupScreen(g, page === 'balances' ? 'balances' : 'expenses');
+}
+
+// Match the phone's status bar to the top of the screen.
+function tint() {
+  const top = app.querySelector('.hero, .intro') || document.body;
+  document.querySelectorAll('meta[name=theme-color]').forEach((m) => { m.content = getComputedStyle(top).backgroundColor; });
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', tint);
+
+let shown = '';
+function render() {
+  const el = screen();
+  const path = current();
+  const moved = shown !== path;
+  shown = path;
+  app.replaceChildren(el);
+  tint();
+  const g = store.getGroup(path.split('/')[2]);
+  document.title = g ? `${metaOf(g).name} · Evens` : 'Evens';
+  if (moved && path.endsWith('/add')) el.querySelector('[name=amount]')?.focus();
+}
+
+store.subscribe(() => {
+  // Don't redraw under someone who is typing.
+  if (app.querySelector('form.screen') || /\/settings$/.test(current())) return;
+  if (app.contains(document.activeElement) && document.activeElement.matches('input:not([type=radio])')) return;
+  render();
+});
+
+trail.push(current());
+render();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+navigator.storage?.persist?.().catch(() => {});

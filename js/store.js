@@ -1,0 +1,179 @@
+// Everything is saved on the phone first, then synced. The app works offline.
+import { SUPABASE_URL, SUPABASE_KEY } from '../config.js';
+import { isValid } from './money.js';
+
+const INDEX = 'evens:groups';
+const keyOf = (id) => `evens:g:${id}`;
+const groups = new Map();
+const status = new Map(); // id -> 'ok' | 'offline' | 'error'
+const running = new Map();
+const listeners = new Set();
+
+export const syncEnabled = Boolean(SUPABASE_URL && SUPABASE_KEY);
+export const isGroupId = (id) => /^[A-Za-z0-9_-]{22,64}$/.test(id);
+
+export function randomId(bytes) {
+  const raw = crypto.getRandomValues(new Uint8Array(bytes));
+  return btoa(String.fromCharCode(...raw)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+}
+
+function read(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+}
+
+function load() {
+  groups.clear();
+  for (const id of read(INDEX, [])) {
+    const g = read(keyOf(id), null);
+    if (g?.records?.meta) groups.set(id, g);
+  }
+}
+
+function save(g) {
+  localStorage.setItem(keyOf(g.id), JSON.stringify(g));
+  localStorage.setItem(INDEX, JSON.stringify([...groups.keys()]));
+}
+
+const emit = (id) => listeners.forEach((fn) => fn(id));
+export const subscribe = (fn) => listeners.add(fn);
+export const allGroups = () => [...groups.values()];
+export const getGroup = (id) => groups.get(id);
+export const statusOf = (id) => status.get(id);
+
+export function records(g, kind) {
+  return Object.values(g.records).filter((r) => r.kind === kind && !r.deleted);
+}
+
+export function createGroup(name, currency, me, others) {
+  const g = { id: randomId(18), me: null, since: 0, records: {}, pending: [] };
+  groups.set(g.id, g);
+  const add = (rec) => { g.records[rec.id] = { ...rec, t: Date.now() }; g.pending.push(rec.id); };
+  add({ id: 'meta', kind: 'group', name, currency });
+  g.me = randomId(9);
+  add({ id: g.me, kind: 'member', name: me });
+  for (const other of others) add({ id: randomId(9), kind: 'member', name: other });
+  save(g);
+  sync(g.id);
+  return g;
+}
+
+export function put(gid, rec) {
+  const g = groups.get(gid);
+  // Always later than the version it replaces, even if this phone's clock is slow.
+  const t = Math.max(Date.now(), (g.records[rec.id]?.t || 0) + 1);
+  const next = { ...rec, t };
+  if (!isValid(next)) throw new Error('Refusing to save an invalid record');
+  g.records[rec.id] = next;
+  if (!g.pending.includes(rec.id)) g.pending.push(rec.id);
+  save(g);
+  emit(gid);
+  sync(gid);
+}
+
+export function setMe(gid, memberId) {
+  const g = groups.get(gid);
+  g.me = memberId;
+  save(g);
+  emit(gid);
+}
+
+export function forget(gid) {
+  groups.delete(gid);
+  localStorage.removeItem(keyOf(gid));
+  localStorage.setItem(INDEX, JSON.stringify([...groups.keys()]));
+  emit(gid);
+}
+
+async function call(id, since, changes) {
+  const headers = { 'Content-Type': 'application/json', apikey: SUPABASE_KEY };
+  if (SUPABASE_KEY.startsWith('eyJ')) headers.Authorization = `Bearer ${SUPABASE_KEY}`; // older key format
+  let res;
+  try {
+    res = await fetch(`${SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/rpc/evens_sync`, {
+      method: 'POST', headers, signal: AbortSignal.timeout(15000),
+      body: JSON.stringify({ p_group: id, p_since: since, p_changes: changes }),
+    });
+  } catch { throw Object.assign(new Error('offline'), { status: 'offline' }); }
+  if (!res.ok) throw Object.assign(new Error(`Sync failed (${res.status})`), { status: 'error' });
+  return res.json();
+}
+
+function merge(g, incoming) {
+  let changed = false;
+  for (const r of incoming) {
+    if (!isValid(r)) continue;
+    const mine = g.records[r.id];
+    if (mine && mine.t === r.t) continue;
+    if (mine && g.pending.includes(r.id) && mine.t > r.t) continue; // edited here meanwhile
+    g.records[r.id] = r;
+    changed = true;
+  }
+  return changed;
+}
+
+export function sync(id) {
+  if (!syncEnabled || !groups.has(id)) return Promise.resolve();
+  if (running.has(id)) { running.get(id).again = true; return running.get(id).promise; }
+  const job = { again: false };
+  running.set(id, job);
+  job.promise = (async () => {
+    let changed = false;
+    const before = status.get(id);
+    try {
+      do {
+        job.again = false;
+        const g = groups.get(id);
+        if (!g) return;
+        const sent = g.pending.slice(0, 200).map((rid) => g.records[rid]);
+        const { rev, records: incoming } = await call(id, g.since, sent);
+        if (groups.get(id) !== g) { job.again = groups.has(id); continue; } // reloaded or removed
+        g.pending = g.pending.filter((rid) => !sent.some((s) => s.id === rid && s.t === g.records[rid].t));
+        if (rev < g.since) {
+          // The database was replaced: send it everything this phone has.
+          g.since = 0;
+          g.pending = Object.keys(g.records);
+          job.again = true;
+        } else g.since = rev;
+        changed = merge(g, incoming) || changed;
+        save(g);
+        if (g.pending.length) job.again = true;
+      } while (job.again);
+      status.set(id, 'ok');
+    } catch (e) {
+      status.set(id, e.status || 'error');
+    } finally {
+      running.delete(id);
+      if (changed || before !== status.get(id)) emit(id);
+    }
+  })();
+  return job.promise;
+}
+
+export const syncAll = () => Promise.all([...groups.keys()].map(sync));
+
+// Returns 'ok', 'missing', 'offline' or 'error'.
+export async function join(id) {
+  if (!syncEnabled) return 'missing';
+  try {
+    const { rev, records: incoming } = await call(id, 0, []);
+    const g = { id, me: null, since: rev, records: {}, pending: [] };
+    merge(g, incoming);
+    if (!g.records.meta) return 'missing';
+    groups.set(id, g);
+    status.set(id, 'ok');
+    save(g);
+    return 'ok';
+  } catch (e) { return e.status || 'error'; }
+}
+
+load();
+addEventListener('storage', (e) => { // changed in another tab
+  if (e.key?.startsWith('evens:')) { load(); emit(null); }
+});
+if (syncEnabled) {
+  const tick = () => { if (document.visibilityState === 'visible') syncAll(); };
+  setInterval(tick, 10000);
+  addEventListener('online', tick);
+  document.addEventListener('visibilitychange', tick);
+  tick();
+}

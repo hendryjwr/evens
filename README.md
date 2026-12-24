@@ -1,0 +1,66 @@
+# Evens
+
+Split costs with friends on your phone. No ads, no accounts, works offline.
+
+- Split equally, by exact amounts, by percent or by shares
+- Simplifies who pays who, so debts that cancel out disappear
+- Share a group with a link; everyone sees changes within about 10 seconds
+- Edit or delete anything, record payments, download a CSV
+- Installs to the home screen, with a dark mode
+
+GitHub Pages hosts the app. A free Supabase database passes changes between phones.
+Without the database the app still works, but only on one phone.
+
+## Set it up
+
+### 1. Publish the app
+
+Put this folder in a **public** GitHub repository, on a branch called `main`. (Pages on a private
+repository needs a paid plan. The code is public, your expenses are not in it.)
+
+In the repository, open **Settings → Pages** and set **Source** to **GitHub Actions**. Then open
+**Actions → Test and publish → Run workflow**. Your address is `https://<username>.github.io/<repository>/`.
+
+### 2. Turn on sharing
+
+1. Create a free project at [supabase.com](https://supabase.com).
+2. Open **SQL Editor**, paste in all of [`supabase/schema.sql`](supabase/schema.sql) and run it.
+3. Find the project URL and the **publishable** key in the project's API settings.
+   Never use the secret or `service_role` key.
+4. Put both in [`config.js`](config.js) and push. The site updates itself.
+
+### 3. Tell your friends
+
+Create a group, tap **Share** and send the link. To install it, open the link, then:
+
+- **iPhone:** Share → Add to Home Screen. The installed app starts empty, so tap
+  **Join with a link** in it once and paste the group link.
+- **Android:** browser menu → Add to Home screen.
+
+## Good to know
+
+- **The link is the key.** Anyone who has a group's link can see and change that group. There are no
+  passwords, and a link can't be cancelled, so only send it to people in the group.
+- **Keep the link somewhere,** such as your group chat. It is how you get back in on a new phone, or if the
+  browser clears its storage.
+- **You run the database,** so you can see every group's data in Supabase.
+- **If two people edit the same expense at once,** the later edit wins.
+- **Each group uses one currency.** Evens records payments but doesn't move money.
+- **Quiet spells.** Supabase pauses unused free projects. `keep-awake.yml` prevents that, but GitHub turns
+  scheduled workflows off after 60 days without a commit in a public repository. If sync stops, press Restore in
+  Supabase and re-enable the workflow under Actions. Phones keep their data and catch up by themselves.
+
+## Work on it
+
+There is nothing to install and no build step. You need Node 20 or newer.
+
+```bash
+npm run dev
+```
+
+```bash
+npm test
+```
+
+To try sync locally, create a Postgres database with `anon` and `authenticated` roles, load
+`supabase/schema.sql`, and run `npm run dev -- --db <database>`.

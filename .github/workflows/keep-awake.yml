@@ -1,0 +1,21 @@
+# Supabase pauses free projects that go unused for about a week. This asks the
+# database one small question twice a week so a quiet spell doesn't pause it.
+name: Keep database awake
+on:
+  schedule:
+    - cron: '17 6 * * 1,4'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          url=$(sed -n "s/^export const SUPABASE_URL = '\(.*\)';/\1/p" config.js)
+          key=$(sed -n "s/^export const SUPABASE_KEY = '\(.*\)';/\1/p" config.js)
+          if [ -z "$url" ]; then echo "Sharing isn't set up, nothing to do"; exit 0; fi
+          curl --fail --silent --show-error --retry 3 "${url%/}/rest/v1/rpc/evens_sync" \
+            -H "apikey: $key" -H 'Content-Type: application/json' \
+            -d '{"p_group":"keep-awake-keep-awake-keep-awake","p_since":0,"p_changes":[]}'
