@@ -237,9 +237,9 @@ fieldset > .hint { margin-top: .625rem; }
 .viewer .btn { width: 100%; max-width: 32rem; }
 
 /* Small pictures of what each expense was, with the payer in the corner. */
-.kind { position: relative; flex: none; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; margin-right: .25rem; border-radius: .875rem; background: var(--track); color: var(--ink); }
-.kind svg { stroke-width: 1.75; translate: -.125rem -.125rem; }
-.kind .avatar { position: absolute; right: -.375rem; bottom: -.25rem; width: 1.25rem; height: 1.25rem; font-size: .625rem; box-shadow: 0 0 0 2px var(--card); }
+.kind { position: relative; flex: none; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; margin-right: .375rem; border-radius: .875rem; background: var(--track); color: var(--ink); }
+.kind svg { width: 1.375rem; stroke-width: 1.75; }
+.kind .avatar { position: absolute; right: -.5rem; bottom: -.4375rem; width: 1.25rem; height: 1.25rem; font-size: .625rem; box-shadow: 0 0 0 2px var(--card); }
 .k-food, .k-coffee, .k-drinks, .k-groceries { background: var(--eat); color: var(--eat-ink); }
 .k-taxi, .k-car, .k-fuel, .k-train, .k-boat, .k-plane { background: var(--travel); color: var(--travel-ink); }
 .k-bed, .k-sights, .k-tickets, .k-beach { background: var(--see); color: var(--see-ink); }
