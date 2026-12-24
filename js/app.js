@@ -397,7 +397,7 @@ function whoAreYou(g) {
       await store.sync(g.id); // they may have joined a moment ago
       const latest = store.getGroup(g.id)?.records[m.id];
       if (!latest || latest.deleted) return render();
-      if (latest.joined && !confirm(`${latest.name} has already joined. Is this you on another phone?`)) return render();
+      if (latest.joined && !confirm(`${latest.name} has already joined. Is that you?`)) return render();
       store.setMe(g.id, m.id);
       render();
     },
@@ -1031,6 +1031,14 @@ store.subscribe(function redraw() {
   render();
 });
 
+// Only Apple's browsers have `standalone`. A home screen app there starts with empty storage, so its icon has to
+// remember the group: without a manifest, the icon keeps the address it was added from.
+if ('standalone' in navigator) {
+  document.querySelector('link[rel=manifest]')?.remove();
+  // Added from a page inside the group (an expense, say): open the group itself.
+  const group = navigator.standalone && /^\/g\/[^/]+(?=\/)/.exec(current());
+  if (group) history.replaceState(null, '', `#${group[0]}`);
+}
 trail.push(current());
 render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
