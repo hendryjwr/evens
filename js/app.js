@@ -133,10 +133,44 @@ function segmented(name, options, value, onchange) {
 }
 
 // Tappable names instead of a dropdown.
-function personPicker(g, ids, value, name, label) {
+function personPicker(g, ids, value, name, label, onpick) {
   return h('fieldset', null, h('legend', { class: 'label' }, label),
     h('div', { class: 'people' }, ids.map((id) => h('label', { class: 'person' },
-      h('input', { type: 'radio', name, value: id, checked: id === value }), h('span', null, avatar(g, id), nameOf(g, id))))));
+      h('input', { type: 'radio', name, value: id, checked: id === value, onchange: () => onpick?.(id) }), h('span', null, avatar(g, id), nameOf(g, id))))));
+}
+
+// Picks who paid. An unnamed spot has to be given a name first, so nobody ends up owing "Person 4".
+function payerPicker(g, ids, value, name, label) {
+  let picked = value;
+  const input = h('input', { maxlength: 40, autocomplete: 'off' });
+  const caption = h('span', { class: 'label' });
+  const ask = h('label', { class: 'field payername' }, caption, input,
+    h('span', { class: 'hint' }, 'They’ll see this name when they join.'));
+  const show = () => {
+    const m = g.records[picked];
+    ask.hidden = !m?.open;
+    if (m?.open) caption.textContent = `What’s ${m.name}’s name?`;
+  };
+  const el = personPicker(g, ids, value, name, label, (id) => {
+    picked = id;
+    input.value = '';
+    show();
+    if (!ask.hidden) input.focus();
+  });
+  el.append(ask);
+  show();
+  // Call last, once the rest of the form is valid. Returns false if a name is still needed.
+  const settleName = () => {
+    const now = store.getGroup(g.id);
+    const m = now.records[picked];
+    if (!m?.open) return true; // already named, or claimed by its owner meanwhile
+    const typed = input.value.trim();
+    if (!typed) toast(`Add ${m.name}’s name first`);
+    if (!typed || !freeName(now, typed)) { input.focus(); return false; }
+    store.put(g.id, { ...m, name: typed, open: undefined });
+    return true;
+  };
+  return { el, settleName };
 }
 
 function amountField(g, value, oninput) {
@@ -462,6 +496,7 @@ function expenseForm(g, rec) {
 
   const amount = amountField(g, rec ? toInput(rec.amount, digits) : '', () => refresh());
   const amountInput = amount.querySelector('input');
+  const payer = payerPicker(g, ids, rec?.payer || g.me, 'payer', 'Paid by');
   const list = h('ul', { class: 'list split' });
   const status = h('p', { class: 'splitstatus', role: 'status' });
   const cells = {};
@@ -501,6 +536,7 @@ function expenseForm(g, rec) {
       if (!data.get('date')) return toast('Pick a date');
       const r = result();
       if (!r.shares) return toast(r.error || status.textContent);
+      if (!payer.settleName()) return;
       const next = { id, kind: 'expense', title, amount: total(), payer: data.get('payer'), date: data.get('date'), mode, shares: r.shares };
       if (mode === 'percent' || mode === 'shares') next.inputs = Object.fromEntries(Object.entries(typed[mode]).filter(([, v]) => v !== ''));
       store.put(g.id, next);
@@ -511,7 +547,7 @@ function expenseForm(g, rec) {
   amount,
   field('What for?', h('input', { name: 'title', maxlength: 100, autocomplete: 'off', placeholder: 'Dinner', value: rec?.title || '' })),
   field('Date', h('input', { type: 'date', name: 'date', value: rec?.date || today() })),
-  personPicker(g, ids, rec?.payer || g.me, 'payer', 'Paid by'),
+  payer.el,
   h('h2', null, 'Split'),
   segmented('Split', [['equal', 'Equally'], ['amount', 'Amounts'], ['percent', 'Percent'], ['shares', 'Shares']], mode, (v) => { mode = v; build(); }),
   list, status,
@@ -527,6 +563,7 @@ function paymentForm(g, rec, preset = {}) {
   const ids = [...new Set([...membersOf(g).map((m) => m.id), start.from, start.to].filter((m) => g.records[m]))];
   const from = start.from || g.me;
   const to = start.to || ids.find((m) => m !== from);
+  const payer = payerPicker(g, ids, from, 'from', 'Who paid');
   const amount = amountField(g, start.amount ? toInput(start.amount, digits) : '');
   return h('form', {
     class: 'screen', onsubmit: (e) => {
@@ -536,6 +573,7 @@ function paymentForm(g, rec, preset = {}) {
       if (!value) return toast('Enter an amount');
       if (data.get('from') === data.get('to')) return toast('Pick two different people');
       if (!data.get('date')) return toast('Pick a date');
+      if (!payer.settleName()) return;
       store.put(g.id, { id: rec?.id || store.randomId(9), kind: 'payment', from: data.get('from'), to: data.get('to'), amount: value, date: data.get('date') });
       up(`/g/${g.id}`);
       toast('Payment recorded');
@@ -543,7 +581,7 @@ function paymentForm(g, rec, preset = {}) {
   },
   topbar(rec ? 'Edit payment' : 'Record a payment', `/g/${g.id}`),
   amount,
-  personPicker(g, ids, from, 'from', 'Who paid'),
+  payer.el,
   personPicker(g, ids, to, 'to', 'Paid to'),
   field('Date', h('input', { type: 'date', name: 'date', value: start.date || today() })),
   h('p', { class: 'hint' }, 'This only records the payment. Send the money however you normally do.'),
