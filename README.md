@@ -52,6 +52,9 @@ remove them.
   passwords, and a link can't be cancelled, so only send it to people in the group.
 - **Keep the link somewhere,** such as your group chat. It is how you get back in on a new phone, or if the
   browser clears its storage.
+- **Photos of bills** are shrunk on the phone, which also removes their location, and stored in your database. Anyone with
+  the group's link can open them. Removing a photo deletes it from the database.
+- **Updating from before photos?** Run `supabase/schema.sql` again. It's safe, and keeps your data.
 - **You run the database,** so you can see every group's data in Supabase.
 - **If two people edit the same expense at once,** the later edit wins.
 - **Currencies stay separate** until someone taps **Convert a currency** in Balances and picks an exchange rate.

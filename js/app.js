@@ -1,4 +1,5 @@
 import * as store from './store.js';
+import * as photos from './photos.js';
 import * as motion from './motion.js';
 import { todaysRate } from './rates.js';
 import { parseVenmo, venmoLinks } from './venmo.js';
@@ -150,6 +151,7 @@ function icon(path) {
   return svg;
 }
 const ICONS = {
+  camera: 'M4 8h3l2-3h6l2 3h3v11H4zM12 10a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7',
   back: 'M15 5l-7 7 7 7',
   arrow: 'M5 12h14M13 6l6 6-6 6',
   down: 'M7 10l5 5 5-5',
@@ -516,7 +518,7 @@ function expensesTab(g) {
         side = h('span', { class: 'side even' }, h('b', null, money(r.amount)));
       } else {
         title = r.title;
-        sub = `${nameOf(g, r.payer)} paid ${typed}${r.via.length ? ` (${money(r.amount)})` : ''}`;
+        sub = `${nameOf(g, r.payer)} paid ${typed}${r.via.length ? ` (${money(r.amount)})` : ''}${r.photo ? ' · Photo' : ''}`;
         const v = (r.payer === g.me ? r.amount : 0) - (r.shares[g.me] || 0);
         side = h('span', { class: `side ${tone(v)}` }, v
           ? [h('small', null, v > 0 ? 'you lent' : 'you borrowed'), h('b', null, money(Math.abs(v)))]
@@ -596,6 +598,7 @@ function logDetail(g, r) {
     r.what === 'payment' && person('Paid to', 'to'),
     was.date !== now.date && `Date is now ${dateText(now.date, { day: 'numeric', month: 'short' })}`,
     r.split && 'Split changed',
+    was.photo !== now.photo && (!was.photo ? 'Photo added' : now.photo ? 'Photo replaced' : 'Photo removed'),
     r.what === 'conversion' && was.future && !now.future && 'No longer covers new expenses',
   ].filter(Boolean).join(' · ') || summaryOf(g, r.what, now);
 }
@@ -641,6 +644,51 @@ function removeWithUndo(g, rec, label) {
   store.change(g.id, { ...rec, deleted: true });
   up(`/g/${g.id}`);
   toast(`${label} deleted`, { label: 'Undo', run: () => store.change(g.id, { ...rec, deleted: undefined }) });
+}
+
+// Full screen, closed by tapping anywhere.
+function showPhoto(url) {
+  const box = h('dialog', { class: 'viewer', 'aria-label': 'Photo of the bill', onclick: () => box.close(), onclose: () => box.remove() },
+    h('img', { src: url, alt: 'Photo of the bill' }), h('button', { class: 'btn', type: 'button' }, 'Close'));
+  document.body.append(box);
+  box.showModal();
+}
+
+// An optional photo. `save` stores what was picked and returns the photo's id, or undefined for none.
+function photoField(g, start) {
+  let id = start;
+  let fresh; // a new picture, not saved yet
+  let url;
+  const el = h('div', { class: 'photo' });
+  const file = h('input', { type: 'file', accept: 'image/*', 'aria-label': 'Photo of the bill', onchange: async () => {
+    if (!file.files[0]) return;
+    el.replaceChildren(h('p', { class: 'hint' }, 'Getting the photo ready…'));
+    try {
+      fresh = await photos.shrink(file.files[0]);
+      id = store.randomId(9);
+      see(fresh);
+    } catch { toast('That picture couldn’t be opened'); }
+    file.value = '';
+    show();
+  } });
+  const see = (data) => { if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(photos.toBlob(data)); };
+  const remove = h('button', { class: 'textbtn danger', type: 'button', onclick: () => { id = fresh = undefined; show(); } }, 'Remove photo');
+  const show = () => {
+    if (!id) return el.replaceChildren(h('label', { class: 'btn pick' }, icon(ICONS.camera), 'Add a photo of the bill', file));
+    if (url) return el.replaceChildren(h('button', { class: 'thumb', type: 'button', 'aria-label': 'See the photo', onclick: () => showPhoto(url) }, h('img', { src: url, alt: '' })), remove);
+    const say = (text, ...more) => el.replaceChildren(h('p', { class: 'hint grow' }, text), ...more);
+    say('Loading the photo…');
+    photos.load(g.id, id).then((data) => {
+      if (id !== start) return;
+      if (data) { see(data); show(); } else say('The photo hasn’t arrived yet. It’s sent from the phone that added it.', remove);
+    }).catch(() => { if (id === start) say('Couldn’t load the photo.', h('button', { class: 'textbtn', type: 'button', onclick: show }, 'Try again'), remove); });
+  };
+  show();
+  return { el, save: async () => {
+    if (fresh) await photos.save(g.id, id, fresh);
+    if (start && start !== id) await photos.save(g.id, start, null).catch(() => {});
+    return id;
+  } };
 }
 
 function expenseForm(g, rec) {
@@ -693,6 +741,9 @@ function expenseForm(g, rec) {
   }
   build();
 
+  const photo = photoField(g, rec?.photo);
+  let saving = false;
+
   // People left out of the last expense are left out again, so say so where it can't be missed.
   const same = leftOut.length > 0 && h('p', { class: 'same' }, h('span', { class: 'grow' }, `Without ${listOf(leftOut.map((m) => midName(g, m)))}, like last time`),
     h('button', { class: 'textbtn', type: 'button', onclick: () => { for (const m of ids) typed.equal[m] = true; build(); same.remove(); } }, 'Include everyone'));
@@ -704,8 +755,9 @@ function expenseForm(g, rec) {
   suggest();
 
   return h('form', {
-    class: 'screen', onsubmit: (e) => {
+    class: 'screen', onsubmit: async (e) => {
       e.preventDefault();
+      if (saving) return;
       const data = new FormData(e.target);
       const title = data.get('title').trim();
       if (!total()) { amount.input.focus(); return toast(amount.problem()); }
@@ -716,6 +768,8 @@ function expenseForm(g, rec) {
       if (!payer.settleName()) return;
       const next = { id, kind: 'expense', title, amount: total(), payer: data.get('payer'), date: data.get('date'), mode, shares: r.shares, ...amount.tag() };
       if (mode === 'percent' || mode === 'shares') next.inputs = Object.fromEntries(Object.entries(typed[mode]).filter(([, v]) => v !== ''));
+      saving = true;
+      try { next.photo = await photo.save(); } catch { saving = false; return toast('This phone couldn’t store the photo. Remove it to save the expense.'); }
       store.change(g.id, next);
       if (!rec) store.remember(g.id, { currency: next.currency, without: mode === 'equal' ? ids.filter((m) => !typed.equal[m]) : last.without });
       up(`/g/${g.id}`);
@@ -727,6 +781,7 @@ function expenseForm(g, rec) {
   h('div', null, field('What for?', titleInput), ideas),
   field('Date', h('input', { type: 'date', name: 'date', value: rec?.date || today() })),
   payer.el,
+  photo.el,
   h('h2', null, 'Split'),
   segmented('Split', [['equal', 'Equally'], ['amount', 'Amounts'], ['percent', 'Percent'], ['shares', 'Shares']], mode, (v) => { mode = v; build(); }),
   list, status,
@@ -1045,6 +1100,7 @@ function settings(g) {
           if (!confirm(lost ? `Delete “${meta.name}”? It has data saved only on this phone, and this can’t be undone.`
             : `Remove “${meta.name}” from this phone? Friends keep it, and you can rejoin with the group link.`)) return;
           store.forget(g.id);
+          photos.forget(g.id);
           swap('/');
         },
       }, 'Remove from this phone')));

@@ -73,3 +73,62 @@ $$;
 
 revoke all on function public.evens_sync(text, bigint, jsonb) from public;
 grant execute on function public.evens_sync(text, bigint, jsonb) to anon, authenticated;
+
+-- Photos of bills: small JPEGs as base64, one row each. Closed like the table above, and
+-- reached only with the group's id and the photo's own random id.
+create table if not exists public.evens_photos (
+  group_id   text        not null,
+  id         text        not null,
+  data       text        not null,
+  created_at timestamptz not null default now(),
+  primary key (group_id, id)
+);
+alter table public.evens_photos enable row level security;
+revoke all on public.evens_photos from public, anon, authenticated;
+
+-- Adds a photo, or removes it when p_data is null.
+create or replace function public.evens_photo_put(p_group text, p_id text, p_data text)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+begin
+  if p_group is null or p_group !~ '^[A-Za-z0-9_-]{22,64}$' or p_id is null or p_id !~ '^[A-Za-z0-9_-]{8,64}$' then
+    raise exception 'bad id';
+  end if;
+  if p_data is null then
+    delete from public.evens_photos where group_id = p_group and id = p_id;
+    return;
+  end if;
+  -- "/9j/" is how every JPEG starts in base64.
+  if length(p_data) > 700000 or p_data !~ '^/9j/[A-Za-z0-9+/]+=*$' then
+    raise exception 'bad photo';
+  end if;
+  if not exists (select 1 from public.evens_records where group_id = p_group) then
+    raise exception 'no such group';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended(p_group, 1));
+  if (select count(*) from public.evens_photos where group_id = p_group) >= 300 then
+    raise exception 'too many photos';
+  end if;
+  insert into public.evens_photos (group_id, id, data) values (p_group, p_id, p_data)
+  on conflict (group_id, id) do nothing;
+end;
+$$;
+
+create or replace function public.evens_photo_get(p_group text, p_id text)
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select data from public.evens_photos where group_id = p_group and id = p_id;
+$$;
+
+revoke all on function public.evens_photo_put(text, text, text) from public;
+revoke all on function public.evens_photo_get(text, text) from public;
+grant execute on function public.evens_photo_put(text, text, text) to anon, authenticated;
+grant execute on function public.evens_photo_get(text, text) to anon, authenticated;

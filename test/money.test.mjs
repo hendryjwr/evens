@@ -169,7 +169,7 @@ test('activity notes who did what, and only real changes', () => {
 
 test('suggested names: most used first, then common ones, narrowed as you type', () => {
   const ex = [['Taxi', 1], ['Tacos', 2], ['taxi ', 3], ['Museum', 4]].map(([title, t]) => ({ title, t }));
-  assert.deepEqual(suggestTitles(ex), ['taxi', 'Museum', 'Tacos', 'Dinner', 'Drinks']);
+  assert.deepEqual(suggestTitles(ex), ['taxi', 'Museum', 'Tacos', 'Dinner']);
   assert.deepEqual(suggestTitles(ex, 'ta'), ['taxi', 'Tacos']);
   assert.deepEqual(suggestTitles(ex, 'Tacos'), []);
 });

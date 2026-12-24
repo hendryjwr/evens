@@ -176,7 +176,7 @@ export function settlements(net) {
 
 // Each change to an entry is also saved as a small 'log' record: who did what, and the main facts
 // before and after. The entry itself stays in its own record, even when deleted, so it can be restored.
-const FACTS = ['title', 'amount', 'currency', 'payer', 'from', 'to', 'date', 'base', 'rate', 'future'];
+const FACTS = ['title', 'amount', 'currency', 'payer', 'from', 'to', 'date', 'base', 'rate', 'future', 'photo'];
 const factsOf = (r) => Object.fromEntries(FACTS.filter((k) => r[k] !== undefined).map((k) => [k, r[k]]));
 
 export function logOf(old, next, by, id, at) {
@@ -202,7 +202,7 @@ function isFacts(what, f) {
 
 // Names for the next expense: used most often first, then most recent, then common ones.
 const COMMON = ['Dinner', 'Taxi', 'Drinks', 'Groceries', 'Coffee', 'Tickets'];
-export function suggestTitles(expenses, typed = '', max = 5) {
+export function suggestTitles(expenses, typed = '', max = 4) {
   const seen = new Map();
   for (const r of expenses) {
     const key = r.title.trim().toLowerCase();
@@ -240,6 +240,7 @@ export function isValid(r) {
   if (r.kind === 'payment') return str(r.from, 64) && str(r.to, 64) && r.from !== r.to && amt(r.amount) && date(r.date);
   if (r.kind === 'expense') {
     if (!str(r.title, 100) || !str(r.payer, 64) || !amt(r.amount) || !date(r.date)) return false;
+    if (r.photo !== undefined && !/^[A-Za-z0-9_-]{8,64}$/.test(r.photo)) return false;
     if (!r.shares || typeof r.shares !== 'object') return false;
     const parts = Object.values(r.shares);
     return parts.every(amt) && parts.reduce((a, b) => a + b, 0) === r.amount;

@@ -119,19 +119,24 @@ export function forget(gid) {
   emit(gid);
 }
 
-async function call(id, since, changes) {
+export async function rpc(name, args, timeout = 15000) {
   const headers = { 'Content-Type': 'application/json', apikey: SUPABASE_KEY };
   if (SUPABASE_KEY.startsWith('eyJ')) headers.Authorization = `Bearer ${SUPABASE_KEY}`; // older key format
   let res;
   try {
-    res = await fetch(`${SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/rpc/evens_sync`, {
-      method: 'POST', headers, signal: AbortSignal.timeout(15000),
-      body: JSON.stringify({ p_group: id, p_since: since, p_changes: changes.map(toWire) }),
+    res = await fetch(`${SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/rpc/${name}`, {
+      method: 'POST', headers, signal: AbortSignal.timeout(timeout),
+      body: JSON.stringify(args),
     });
   } catch { throw Object.assign(new Error('offline'), { status: 'offline' }); }
   if (!res.ok) throw Object.assign(new Error(`Sync failed (${res.status})`), { status: 'error' });
-  const { rev, records: incoming } = await res.json();
-  return { rev, records: incoming.map(fromWire) };
+  return res.status === 204 ? null : res.json().catch(() => null);
+}
+
+async function call(id, since, changes) {
+  const answer = await rpc('evens_sync', { p_group: id, p_since: since, p_changes: changes.map(toWire) });
+  if (!answer) throw Object.assign(new Error('Unreadable answer'), { status: 'error' });
+  return { rev: answer.rev, records: answer.records.map(fromWire) };
 }
 
 function merge(g, incoming) {
