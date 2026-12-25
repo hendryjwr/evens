@@ -210,6 +210,7 @@ function collapse() {
   let p = Math.min(1, Math.max(0, (scrollY - start) / (end - start)));
   if (motion.still()) p = Math.round(p);
   line.parentElement.style.setProperty('--gone', p.toFixed(3));
+  line.classList.toggle('solid', p === 1);
   // A title on one line glides into the bar. A longer one fades across.
   const size = parseFloat(getComputedStyle(title).fontSize);
   const glide = title.offsetHeight < size * 1.7 && !motion.still();

@@ -52,7 +52,8 @@ button, input, select { font: inherit; color: inherit; }
 .topline .mini { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 1.3125rem/1.3 var(--display); opacity: clamp(0, var(--gone, 0) * 2.5 - 1.5, 1); transform: translateY(calc((1 - var(--gone, 0)) * 1.25rem)); }
 .topline :focus-visible { outline-color: #fff; }
 .topline + header { margin-top: calc(-4.5rem - env(safe-area-inset-top)); }
-.tab-line { pointer-events: none; }
+/* The Invite button underneath can be tapped until the bar has covered it. */
+.tab-line:not(.solid) { pointer-events: none; }
 .gliding .topline .mini { opacity: 1; will-change: transform; overflow: visible; transform-origin: left center; text-shadow: 0 calc(.0875rem * (1 - var(--gone))) 0 var(--title-shadow); }
 .gliding .tab-line .mini { text-shadow: none; }
 .gliding .topline + header h1 { opacity: 0; }
@@ -304,6 +305,9 @@ fieldset > .hint { margin-top: .625rem; }
 .welcome h1 { font-size: 1.75rem; line-height: 1.1; letter-spacing: -.02em; }
 .welcome p { color: var(--soft); font-size: 1.0625rem; margin-bottom: .5rem; }
 .intro .cover h1 { font-size: clamp(2.75rem, 14vw, 4rem); }
+/* The rows bring their own space, so it's the same above, below and on both sides of the line. */
+.intro .status { padding-block: 0; }
+.intro .status .line { min-height: 0; padding: 1.125rem 0; }
 .intro > p { font-size: 1.125rem; padding: 0 .25rem; }
 .dock .btn + .btn { margin-top: .625rem; }
 
