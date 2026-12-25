@@ -51,7 +51,7 @@ const currencyOf = (g, r) => r.currency || metaOf(g).currency;
 const mineOf = (g) => netsOf(g).map(([c, net]) => [c, net[g.me] || 0]).filter(([, v]) => v);
 const moodOf = (mine) => (mine.length && mine.every(([, v]) => v > 0) ? 'plus' : mine.length && mine.every(([, v]) => v < 0) ? 'minus' : 'even');
 const standings = (key, mine, owed, owe, evenLabel) => (mine.length
-  ? h('div', { class: mine.length > 1 ? 'standings multi' : 'standings' }, mine.map(([c, v]) => h('p', { class: 'standing' }, h('span', null, v > 0 ? owed : owe),
+  ? h('div', { class: mine.length > 1 ? 'standings multi' : 'standings' }, mine.map(([c, v]) => h('p', { class: `standing ${tone(v)}` }, h('span', null, v > 0 ? owed : owe),
     h('strong', { class: format(Math.abs(v), c).length > 9 ? 'long' : null, 'data-count': `${key} ${c}`, 'data-value': v, 'data-currency': c }, format(Math.abs(v), c)))))
   : h('p', { class: 'standing' }, h('span', null, evenLabel), h('strong', null, 'All even')));
 // Named people first, then unnamed spots ("Person 4") in number order.
@@ -113,9 +113,9 @@ const swap = (path) => {
   replacing = true;
   location.replace(`#${path}`);
 };
-// Expenses, Balances and Activity sit side by side in a group; Expenses is the group's own address.
-const TABS = ['expenses', 'balances', 'activity'];
-const baseOf = (path) => path.replace(/\/(balances|activity)$/, '');
+// The tabs in a group sit side by side; Expenses is the group's own address.
+const TABS = ['expenses', 'balances', 'activity', 'settings'];
+const baseOf = (path) => path.replace(/\/(balances|activity|settings)$/, '');
 const tabNumber = (path) => Math.max(0, TABS.indexOf(path.split('/')[3]));
 // Go up to `parent`, using real history when that's where we came from.
 function up(parent) {
@@ -133,7 +133,7 @@ addEventListener('hashchange', () => {
   if (replacing) trail[trail.length - 1] = path;
   else if (trail.at(-2) === path) { trail.pop(); back = true; } else trail.push(path);
   replacing = false;
-  // Between tabs, only the part below the switch moves.
+  // Between tabs, only the part below the header moves.
   const tabs = swapped && baseOf(from) === baseOf(path);
   render(tabs ? { tab: tabNumber(path) > tabNumber(from) ? 1 : -1 } : { way: back || swapped ? -1 : 1 });
   scrollTo(0, back ? scrolls[path] || 0 : 0);
@@ -157,14 +157,32 @@ const ICONS = {
   arrow: 'M5 12h14M13 6l6 6-6 6',
   down: 'M7 10l5 5 5-5',
   swap: 'M7 4v14M3.5 14.5L7 18l3.5-3.5M17 20V6M13.5 9.5L17 6l3.5 3.5',
-  gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 4.5v5M8 14.5v5',
+  close: 'M6 6l12 12M18 6L6 18',
+  plus: 'M12 5v14M5 12h14',
+  expenses: 'M5 7h14M5 12h14M5 17h9',
+  balances: 'M12 4v16M6 20h12M4 8h16M4 8l-2 6h5zM20 8l-3 6h5z',
+  activity: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M12 8v4l3 2',
+  settings: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6M3 19c0-3 2.500-5 6-5s6 2 6 5M16 5.500a3 3 0 0 1 0 5.500M17.500 14.500c2 .5 3.500 2 3.500 4.500',
 };
 
-function topbar(title, parent, ...actions) {
-  return h('header', { class: 'topbar' },
-    h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Back', onclick: () => up(parent) }, icon(ICONS.back)),
-    h('h1', null, title), h('div', { class: 'actions' }, actions));
+const flags = () => h('div', { class: 'flags', 'aria-hidden': 'true' });
+
+// The coloured top of a page. `inside` sits in the colour, under the title.
+function topbar(title, parent, { tone: colour = 'add', sign = 'back', inside } = {}) {
+  return h('header', { class: `band sheet ${colour}` }, flags(),
+    h('div', { class: 'bar' },
+      h('button', { class: 'iconbtn', type: 'button', 'aria-label': sign === 'close' ? 'Close' : 'Back', onclick: () => up(parent) }, icon(ICONS[sign])),
+      h('h1', null, title)),
+    inside);
 }
+
+// The trip's picture, with its name on it. The picture itself belongs to the theme.
+function cover(title, ...bar) {
+  return h('header', { class: 'cover art' }, flags(), h('div', { class: 'bar' }, bar), h('h1', { class: [...title].length > 22 ? 'long' : null }, title));
+}
+
+// A white box with a heading, and maybe something on the right of it.
+const card = (label, side, ...inside) => h('section', { class: 'card', role: 'group', 'aria-label': label }, h('div', { class: 'cardhead' }, h('h2', null, label), side), inside);
 
 const field = (label, input, hint) => h('label', { class: 'field' }, h('span', { class: 'label' }, label), input, hint && h('span', { class: 'hint' }, hint));
 
@@ -173,11 +191,12 @@ function segmented(name, options, value, onchange) {
     h('input', { type: 'radio', name, value: v, checked: v === value, onchange: () => onchange(v) }), h('span', null, label))));
 }
 
-// Tappable names instead of a dropdown.
+const person = (g, id, input) => h('label', { class: 'person' }, input, h('span', null, avatar(g, id), h('span', { class: 'who' }, nameOf(g, id))));
+
+// Tappable faces instead of a dropdown.
 function personPicker(g, ids, value, name, label, onpick) {
-  return h('fieldset', null, h('legend', { class: 'label' }, label),
-    h('div', { class: 'people' }, ids.map((id) => h('label', { class: 'person' },
-      h('input', { type: 'radio', name, value: id, checked: id === value, onchange: () => onpick?.(id) }), h('span', null, avatar(g, id), nameOf(g, id))))));
+  return card(label, null, h('div', { class: 'people', role: 'radiogroup', 'aria-label': label }, ids.map((id) => person(g, id,
+    h('input', { type: 'radio', name, value: id, checked: id === value, onchange: () => onpick?.(id) })))));
 }
 
 // Picks who paid. An unnamed spot has to be given a name first, so nobody ends up owing "Person 4".
@@ -226,7 +245,7 @@ function amountField(g, rec, onchange) {
   const option = (c) => h('option', { value: c, selected: c === start }, `${c} · ${currencyName(c)}`);
   const code = h('span', { 'aria-hidden': 'true' });
   const note = h('p', { class: 'counts' });
-  const input = h('input', { name: 'amount', autocomplete: 'off', oninput: () => { show(); onchange?.(); }, value: rec.amount ? toInput(rec.amount, digitsFor(start)) : '' });
+  const input = h('input', { name: 'amount', autocomplete: 'off', oninput: () => { show(); onchange?.(); }, value: rec.amount ? toInput(rec.amount, digitsFor(start)).replace(/\.0+$/, '') : '' });
   const select = h('select', { 'aria-label': 'Currency', onchange: () => { show(); onchange?.(); } },
     h('optgroup', { label: 'In this group' }, used.map(option)),
     h('optgroup', { label: 'Other currencies' }, CURRENCIES.filter((c) => !used.includes(c)).map(option)));
@@ -253,6 +272,14 @@ function amountField(g, rec, onchange) {
   };
 }
 
+// "After this, you’ll be owed $12", worked out as if `rec` were already saved.
+function afterwards(g, rec) {
+  const others = Object.values(store.getGroup(g.id).records).filter((r) => r.id !== rec.id);
+  const mine = balancesByCurrency([...others, { ...rec, t: Date.now() }], metaOf(g).currency).map(([c, net]) => [c, net[g.me] || 0]).filter(([, v]) => v);
+  if (!mine.length) return ['After this, you’ll be ', h('b', { class: 'plus' }, 'even')];
+  return ['After this, you’ll ', mine.map(([c, v], i) => [i ? ' and ' : '', v > 0 ? 'be owed ' : 'owe ', h('b', { class: tone(v) }, format(Math.abs(v), c))])].flat(3);
+}
+
 async function share(g) {
   const url = `${location.origin}${location.pathname}#/g/${g.id}`;
   if (navigator.share) {
@@ -272,26 +299,25 @@ function home() {
   const open = Object.entries(totals).filter(([, v]) => v);
 
   if (!groups.length) {
-    return h('div', { class: 'screen welcome intro' },
-      h('div', { class: 'mark', 'aria-hidden': 'true' }, [['A', 'Alan paid', 3], ['S', 'Susie paid', 1]].map(([letter, text, colour]) => h('p', null,
+    return h('div', { class: 'screen intro' }, cover('Split costs, stay friends.'),
+      h('section', { class: 'card status', 'aria-hidden': 'true' }, [['A', 'Alan paid', 3], ['S', 'Susie paid', 1]].map(([letter, text, colour]) => h('p', { class: 'line' },
         h('span', { class: `avatar c${colour}` }, letter), h('span', { class: 'grow' }, text), h('b', null, format(6000, 'USD'))))),
-      h('h1', null, 'Split costs, stay friends.'),
       h('p', null, 'Add what you paid, see who owes who, settle up. No ads and no accounts.'),
-      h('a', { class: 'btn primary', href: '#/new' }, 'Start a group'),
-      h('a', { class: 'btn', href: '#/join' }, 'Join with a link'));
+      h('div', { class: 'dock' }, h('a', { class: 'btn primary', href: '#/new' }, 'Start a group'), h('a', { class: 'btn', href: '#/join' }, 'Join with a link')));
   }
   return h('div', { class: 'screen' },
-    h('section', { class: `hero ${moodOf(open)}` },
-      h('header', { class: 'homehead' }, h('h1', null, 'Evens'), h('a', { class: 'textbtn', href: '#/join' }, 'Join with a link')),
+    h('header', { class: `band home ${moodOf(open)}` }, flags(),
+      h('div', { class: 'bar' }, h('h1', null, 'Evens'), h('a', { class: 'pill', href: '#/join' }, 'Join with a link')),
       standings('all', open, 'Overall, you’re owed', 'Overall, you owe', 'Across all your groups')),
-    h('h2', null, 'Groups'),
+    h('h2', null, 'Your trips and groups'),
     h('ul', { class: 'cards' }, groups.map((g) => {
       const mine = mineOf(g);
       const people = membersOf(g);
-      return h('li', null, h('a', { class: 'row', href: `#/g/${g.id}` },
-        h('span', { class: 'grow' }, h('b', null, metaOf(g).name),
-          h('span', { class: 'stackd' }, people.slice(0, 5).map((m) => avatar(g, m.id)), people.length > 5 && h('small', null, `+${people.length - 5}`))),
-        h('span', { class: 'side' }, mine.length ? mine.map(([c, v]) => h('span', { class: tone(v) }, h('small', null, v > 0 ? 'you’re owed ' : 'you owe '), h('b', null, format(Math.abs(v), c)))) : h('small', null, 'all even'))));
+      return h('li', null, h('a', { class: 'postcard', href: `#/g/${g.id}` },
+        h('span', { class: 'art' }, h('b', null, metaOf(g).name)),
+        h('span', { class: 'row' },
+          h('span', { class: 'grow' }, h('span', { class: 'stackd' }, people.slice(0, 5).map((m) => avatar(g, m.id)), people.length > 5 && h('small', null, `+${people.length - 5}`))),
+          h('span', { class: 'side' }, mine.length ? mine.map(([c, v]) => h('span', { class: tone(v) }, h('small', null, v > 0 ? 'you’re owed ' : 'you owe '), h('b', null, format(Math.abs(v), c)))) : h('small', null, 'all even')))));
     })),
     h('div', { class: 'dock' }, h('a', { class: 'btn primary', href: '#/new' }, 'New group')));
 }
@@ -415,7 +441,7 @@ function whoAreYou(g) {
     return h('li', null, el);
   }));
   choose(spot);
-  return h('div', { class: 'screen' }, topbar(metaOf(g).name, '/'),
+  return h('div', { class: 'screen' }, cover(metaOf(g).name, h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Back', onclick: () => up('/') }, icon(ICONS.back))),
     h('h2', { class: 'big' }, 'Which one are you?'), list,
     h('h2', null, 'Not listed by name?'),
     h('form', {
@@ -463,36 +489,52 @@ function addMember(g, raw) {
 const payLink = (g, p) => `#/g/${g.id}/pay/${p.from}/${p.to}/${p.amount}/${p.currency}`;
 
 function groupScreen(g, tab) {
-  const { name } = metaOf(g);
-  const nets = netsOf(g);
-  const mine = mineOf(g);
+  const plan = netsOf(g).flatMap(([currency, net]) => settlements(net).map((p) => ({ ...p, currency })));
+  const [head, ...body] = { expenses: () => [groupCover(g), statusCard(g, plan), expensesTab(g)],
+    balances: () => balancesTab(g, plan), activity: () => [tabHead('Activity', 'Who added, changed or deleted what', 'activity'), activityTab(g)], settings: () => settings(g) }[tab]();
+  return h('div', { class: 'screen tabbed' }, head, h('div', { class: 'tabbody' }, body), tabBar(g, tab));
+}
+
+const inviteButton = (g) => store.syncEnabled && h('button', { class: 'pill', type: 'button', onclick: () => share(g) }, 'Invite');
+
+const groupCover = (g) => cover(metaOf(g).name,
+  h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'All groups', onclick: () => up('/') }, icon(ICONS.back)), inviteButton(g));
+
+const tabHead = (title, sub, colour, side) => h('header', { class: `band tab ${colour}` }, flags(),
+  h('div', { class: 'bar' }, h('div', { class: 'grow' }, h('h1', null, title), h('p', null, sub)), side));
+
+function tabBar(g, tab) {
   const path = `/g/${g.id}`;
-  const plan = nets.flatMap(([currency, net]) => settlements(net).map((p) => ({ ...p, currency })));
+  const link = (to, label) => {
+    const at = to === 'expenses' ? path : `${path}/${to}`;
+    return h('a', { href: `#${at}`, 'aria-current': to === tab ? 'page' : null, onclick: (e) => { e.preventDefault(); if (to !== tab) swap(at); else scrollTo({ top: 0, behavior: 'smooth' }); } }, icon(ICONS[to]), label);
+  };
+  return h('nav', { class: 'tabbar', 'aria-label': 'Group' }, link('expenses', 'Expenses'), link('balances', 'Balances'),
+    h('a', { class: 'add', href: `#${path}/add`, 'aria-label': 'Add expense' }, icon(ICONS.plus)),
+    link('activity', 'Activity'), link('settings', 'Group'));
+}
+
+// Your balance, on top of the picture. What you need to pay comes first; the Balances tab has the full list.
+function statusCard(g, plan) {
+  const mine = mineOf(g);
   const state = store.statusOf(g.id);
   const note = !store.syncEnabled ? 'Saved on this phone only'
     : state === 'offline' ? 'Offline. Changes will sync when you’re back.'
       : state === 'error' ? 'Couldn’t sync. Your changes are safe here and will be retried.' : null;
-
-  // What you need to pay comes first. The Balances tab has the full list, and Activity needs the room.
-  const lines = tab !== 'expenses' ? [] : plan.filter((p) => p.from === g.me || p.to === g.me).sort((a, b) => (b.from === g.me) - (a.from === g.me));
+  const lines = plan.filter((p) => p.from === g.me || p.to === g.me).sort((a, b) => (b.from === g.me) - (a.from === g.me));
   const top = lines.length > 4 ? lines.slice(0, 3) : lines;
-  return h('div', { class: 'screen' },
-    h('section', { class: `hero ${moodOf(mine)}` },
-      topbar(name, '/',
-        store.syncEnabled && h('button', { class: 'textbtn', type: 'button', onclick: () => share(g) }, 'Invite'),
-        h('a', { class: 'iconbtn', href: `#${path}/settings`, 'aria-label': 'Group settings' }, icon(ICONS.gear))),
-      standings(g.id, mine, 'You’re owed', 'You owe', 'Your balance'),
-      lines.length > 0 && h('ul', { class: 'mine' }, top.map((p) => {
-        const other = p.from === g.me ? p.to : p.from;
-        return h('li', null, h('a', { href: payLink(g, p) }, avatar(g, other),
-          h('span', { class: 'grow' }, p.from === g.me ? `Pay ${nameOf(g, other)}` : `${nameOf(g, other)} pays you`), h('b', null, format(p.amount, p.currency)), h('span', { class: 'settle' }, 'Settle')));
-      })),
-      top.length < lines.length && h('button', { class: 'textbtn', type: 'button', onclick: () => swap(`${path}/balances`) }, `See all ${lines.length}`),
-      joinSummary(g) && h('p', { class: 'note' }, joinSummary(g)),
-      note && h('p', { class: 'note' }, note)),
-    segmented('View', [['expenses', 'Expenses'], ['balances', 'Balances'], ['activity', 'Activity']], tab, (v) => swap(v === 'expenses' ? path : `${path}/${v}`)),
-    tab === 'balances' ? balancesTab(g, nets, plan) : tab === 'activity' ? activityTab(g) : expensesTab(g),
-    h('div', { class: 'dock' }, h('a', { class: 'btn primary', href: `#${path}/add` }, 'Add expense')));
+  const otherOf = (p) => (p.from === g.me ? p.to : p.from);
+  const [only] = lines;
+  const single = lines.length === 1;
+  const notes = [joinSummary(g), note].filter(Boolean);
+  return [h('section', { class: `card status${single ? ' single' : ''}` },
+    single ? standings(g.id, mine, `${nameOf(g, otherOf(only))} owes you`, `You owe ${nameOf(g, otherOf(only))}`, '')
+      : standings(g.id, mine, 'You’re owed', 'You owe', 'Your balance'),
+    single && h('a', { class: 'pill accent', href: payLink(g, only) }, 'Settle up'),
+    lines.length > 1 && h('ul', null, top.map((p) => h('li', null, h('a', { class: 'line', href: payLink(g, p) }, avatar(g, otherOf(p)),
+      h('span', { class: 'grow' }, p.from === g.me ? `Pay ${nameOf(g, otherOf(p))}` : `${nameOf(g, otherOf(p))} pays you`), h('b', null, format(p.amount, p.currency)), h('span', { class: 'pill accent' }, 'Settle'))))),
+    top.length < lines.length && h('button', { class: 'textbtn', type: 'button', onclick: () => swap(`/g/${g.id}/balances`) }, `See all ${lines.length}`)),
+  notes.length > 0 && h('div', { class: 'notes' }, notes.map((text) => h('p', null, text)))].filter(Boolean);
 }
 
 // What it was, with whoever paid in the corner.
@@ -540,7 +582,7 @@ function balanceList(g, currency, net, labels) {
   const everyone = Object.keys(net).filter((id) => net[id] || !g.records[id]?.deleted)
     .sort((a, b) => net[b] - net[a] || nameOf(g, a).localeCompare(nameOf(g, b)));
   const most = Math.max(1, ...Object.values(net).map(Math.abs));
-  return h('ul', { class: 'list' }, everyone.map((id) => {
+  return h('ul', { class: 'bars' }, everyone.map((id) => {
     const v = net[id];
     const bar = h('i', { class: tone(v) });
     bar.style.width = `${(Math.abs(v) / most) * 50}%`;
@@ -554,23 +596,44 @@ function balanceList(g, currency, net, labels) {
   }));
 }
 
-function balancesTab(g, nets, plan) {
+const NUMBERS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
+
+async function remind(g, p) {
+  const to = p.to === g.me ? 'me' : nameOf(g, p.to);
+  const text = `Hi ${nameOf(g, p.from)}, you owe ${to} ${format(p.amount, p.currency)} for ${metaOf(g).name}.`;
+  const url = store.syncEnabled ? `${location.origin}${location.pathname}#/g/${g.id}` : undefined;
+  if (navigator.share) {
+    try { await navigator.share({ text, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const whole = [text, url].filter(Boolean).join(' ');
+  try { await navigator.clipboard.writeText(whole); toast('Reminder copied. Paste it into a message.'); } catch { prompt('Copy this reminder:', whole); }
+}
+
+// A payment to make, as a ticket. Yours are yellow.
+function ticket(g, p) {
+  const mine = p.from === g.me;
+  return h('li', { class: `ticket${mine ? ' mine' : ''}` },
+    h('a', { class: 'stub', href: payLink(g, p) }, h('span', { class: 'flow' }, avatar(g, p.from), icon(ICONS.arrow), avatar(g, p.to)),
+      h('span', { class: 'grow' }, h('span', null, `${nameOf(g, p.from)} ${mine ? 'pay' : 'pays'} ${midName(g, p.to)}`), h('strong', null, format(p.amount, p.currency)))),
+    mine ? h('a', { class: 'tear', href: payLink(g, p) }, 'Settle') : h('button', { class: 'tear', type: 'button', 'aria-label': `Remind ${nameOf(g, p.from)}`, onclick: () => remind(g, p) }, 'Remind'));
+}
+
+function balancesTab(g, plan) {
+  const nets = netsOf(g);
   const everyoneIn = membersOf(g).every((m) => hasJoined(g, m));
   const open = nets.filter(([, net]) => Object.values(net).some(Boolean));
   const shown = open.length ? open : nets.slice(0, 1);
-  return h('div', null,
-    h('h2', null, 'Who pays who'),
-    plan.length ? [
-      h('ul', { class: 'list' }, plan.map((p) => h('li', { class: 'row' },
-        h('span', { class: 'flow' }, avatar(g, p.from), icon(ICONS.arrow), avatar(g, p.to)),
-        h('span', { class: 'grow' }, h('b', null, `${nameOf(g, p.from)} ${p.from === g.me ? 'pay' : 'pays'} ${midName(g, p.to)}`), h('span', { class: 'sum' }, format(p.amount, p.currency))),
-        h('a', { class: 'btn small', href: payLink(g, p) }, 'Settle')))),
-      h('p', { class: 'hint' }, `Debts are simplified: ones that cancel out are removed, so there are fewer payments to make.${nets.length > 1 ? ' Each currency is settled on its own.' : ''}`),
-    ] : h('p', { class: 'empty' }, 'Everyone’s even. Nothing to pay.'),
-    shown.map(([c, net], i) => [h('h2', null, shown.length > 1 ? `Balances · ${currencyName(c)}` : 'Balances'),
-      balanceList(g, c, net, i === 0 && store.syncEnabled && !everyoneIn)]),
-    h('p', null, h('a', { class: 'textbtn', href: `#/g/${g.id}/pay` }, 'Record a different payment')),
-    countedOf(g).length > 0 && h('p', null, h('a', { class: 'textbtn', href: `#/g/${g.id}/convert` }, 'Convert a currency')));
+  const n = plan.length;
+  const sorted = [...plan].sort((a, b) => (b.from === g.me) - (a.from === g.me) || (b.to === g.me) - (a.to === g.me));
+  return [
+    tabHead(n ? `${NUMBERS[n] || n} ${n === 1 ? 'payment' : 'payments'} to go` : 'Everyone’s even', n ? 'Then everyone is even' : 'Nothing to pay', 'pay'),
+    n > 0 && h('ul', { class: 'tickets' }, sorted.map((p) => ticket(g, p))),
+    n > 0 && h('p', { class: 'hint' }, `Tap a payment once it’s been made to record it. Debts are simplified, so there are as few payments as possible.${nets.length > 1 ? ' Each currency is settled on its own.' : ''}`),
+    shown.map(([c, net], i) => card(shown.length > 1 ? `Balances · ${currencyName(c)}` : 'Everyone’s balance', null,
+      balanceList(g, c, net, i === 0 && store.syncEnabled && !everyoneIn))),
+    h('div', { class: 'stack' }, h('a', { class: 'btn', href: `#/g/${g.id}/pay` }, 'Record a different payment'),
+      countedOf(g).length > 0 && h('a', { class: 'btn', href: `#/g/${g.id}/convert` }, 'Convert a currency')),
+  ].flat().filter(Boolean);
 }
 
 /* ---------- activity ---------- */
@@ -666,10 +729,11 @@ function photoField(g, start) {
   let id = start;
   let fresh; // a new picture, not saved yet
   let url;
-  const el = h('div', { class: 'photo' });
-  const file = h('input', { type: 'file', accept: 'image/*', 'aria-label': 'Photo of the bill', onchange: async () => {
+  const el = h('div', { class: 'photo' }); // the camera button, or a small picture
+  const note = h('div', { class: 'photonote' });
+  const file = h('input', { type: 'file', accept: 'image/*', 'aria-label': 'Add a photo of the bill', onchange: async () => {
     if (!file.files[0]) return;
-    el.replaceChildren(h('p', { class: 'hint' }, 'Getting the photo ready…'));
+    note.replaceChildren(h('p', { class: 'hint' }, 'Getting the photo ready…'));
     try {
       fresh = await photos.shrink(file.files[0]);
       id = store.randomId(9);
@@ -681,9 +745,13 @@ function photoField(g, start) {
   const see = (data) => { if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(photos.toBlob(data)); };
   const remove = h('button', { class: 'textbtn danger', type: 'button', onclick: () => { id = fresh = undefined; show(); } }, 'Remove photo');
   const show = () => {
-    if (!id) return el.replaceChildren(h('label', { class: 'btn pick' }, icon(ICONS.camera), 'Add a photo of the bill', file));
-    if (url) return el.replaceChildren(h('button', { class: 'thumb', type: 'button', 'aria-label': 'See the photo', onclick: () => showPhoto(url) }, h('img', { src: url, alt: '' })), remove);
-    const say = (text, ...more) => el.replaceChildren(h('p', { class: 'hint grow' }, text), ...more);
+    if (!id) { el.replaceChildren(h('label', { class: 'pick' }, icon(ICONS.camera), file)); return note.replaceChildren(); }
+    if (url) {
+      el.replaceChildren(h('button', { class: 'thumb', type: 'button', 'aria-label': 'See the photo', onclick: () => showPhoto(url) }, h('img', { src: url, alt: '' })));
+      return note.replaceChildren(h('p', { class: 'hint grow' }, 'Everyone in the group can see the photo'), remove);
+    }
+    el.replaceChildren(h('span', { class: 'pick' }, icon(ICONS.camera)));
+    const say = (text, ...more) => note.replaceChildren(h('p', { class: 'hint grow' }, text), ...more);
     say('Loading the photo…');
     photos.load(g.id, id).then((data) => {
       if (id !== start) return;
@@ -691,7 +759,7 @@ function photoField(g, start) {
     }).catch(() => { if (id === start) say('Couldn’t load the photo.', h('button', { class: 'textbtn', type: 'button', onclick: show }, 'Try again'), remove); });
   };
   show();
-  return { el, save: async () => {
+  return { el, note, save: async () => {
     if (fresh) await photos.save(g.id, id, fresh);
     if (start && start !== id) await photos.save(g.id, start, null).catch(() => {});
     return id;
@@ -717,8 +785,10 @@ function expenseForm(g, rec) {
   if (rec && (mode === 'percent' || mode === 'shares')) for (const m of ids) typed[mode][m] = typeof rec.inputs?.[m] === 'string' ? rec.inputs[m] : '';
 
   const amount = amountField(g, rec || { currency: last.currency }, () => refresh());
-  const payer = payerPicker(g, ids, rec?.payer || g.me, 'payer', 'Paid by');
-  const list = h('ul', { class: 'list split' });
+  const payer = payerPicker(g, ids, rec?.payer || g.me, 'payer', 'Who paid?');
+  const list = h('div', { class: 'split' });
+  const each = h('span', { class: 'each' });
+  const after = h('p', { class: 'afterwards', 'aria-live': 'polite' });
   const status = h('p', { class: 'splitstatus', role: 'status' });
   const cells = {};
 
@@ -731,38 +801,55 @@ function expenseForm(g, rec) {
     for (const m of ids) cells[m].textContent = r.shares && total() ? format(r.shares[m] || 0, currency) : '';
     const left = r.left && (mode === 'percent' ? `${Math.abs(r.left) / 100}%` : format(Math.abs(r.left), currency));
     status.textContent = !total() ? '' : r.error || (left ? `${left} ${r.left > 0 ? 'left to assign' : 'too much'}` : '');
+    const parts = Object.values(r.shares || {}).filter(Boolean);
+    each.textContent = mode !== 'equal' || !total() || !parts.length ? '' : `${parts.some((v) => v !== parts[0]) ? 'about ' : ''}${format(parts[0], currency)} each`;
+    const paidBy = form?.elements.payer.value;
+    after.replaceChildren(...(r.shares && total() && paidBy ? afterwards(g, { id, kind: 'expense', title: '', amount: total(), payer: paidBy, date: today(), mode, shares: r.shares, ...amount.tag() }) : []));
   }
   function build() {
-    list.replaceChildren(...ids.map((m) => {
-      cells[m] = h('span', { class: 'share' });
-      if (mode === 'equal') {
-        return h('li', null, h('label', { class: 'row' },
-          h('input', { type: 'checkbox', checked: typed.equal[m], onchange: (e) => { typed.equal[m] = e.target.checked; refresh(); } }),
-          avatar(g, m), h('b', { class: 'grow' }, nameOf(g, m)), cells[m]));
-      }
-      return h('li', null, h('label', { class: 'row' }, avatar(g, m), h('b', { class: 'grow' }, nameOf(g, m)), mode === 'amount' ? null : cells[m],
-        h('input', { class: 'mini', inputmode: 'decimal', autocomplete: 'off', placeholder: '0', value: typed[mode][m], oninput: (e) => { typed[mode][m] = e.target.value.trim(); refresh(); } }),
-        mode === 'percent' ? h('span', { class: 'unit' }, '%') : null));
-    }));
+    if (mode === 'equal') {
+      list.replaceChildren(h('div', { class: 'people' }, ids.map((m) => {
+        cells[m] = h('span'); // everyone pays the same, so it's said once, at the top
+        return person(g, m, h('input', { type: 'checkbox', checked: typed.equal[m], onchange: (e) => { typed.equal[m] = e.target.checked; refresh(); } }));
+      })));
+      return refresh();
+    }
+    list.replaceChildren(h('ul', null, ids.map((m) => {
+      cells[m] = h('small', { class: 'share' });
+      const input = h('input', { class: 'mini', inputmode: 'decimal', autocomplete: 'off', placeholder: '0', 'aria-label': `${nameOf(g, m)}, ${{ amount: 'amount', percent: 'percent', shares: 'shares' }[mode]}`, value: typed[mode][m],
+        oninput: (e) => { typed[mode][m] = e.target.value.trim(); refresh(); } });
+      const step = (by) => h('button', { class: 'nudge', type: 'button', 'aria-label': `One share ${by > 0 ? 'more' : 'fewer'} for ${midName(g, m)}`, onclick: () => {
+        input.value = typed.shares[m] = String(Math.max(0, Math.round((Number(typed.shares[m].replace(',', '.')) || 0) + by)));
+        refresh();
+      } }, by > 0 ? '+' : '−');
+      return h('li', { class: 'line' }, avatar(g, m), h('span', { class: 'grow' }, h('b', null, nameOf(g, m)), mode !== 'amount' && cells[m]),
+        mode === 'shares' && step(-1), input, mode === 'percent' && h('span', { class: 'unit' }, '%'), mode === 'shares' && step(1));
+    })));
     refresh();
   }
-  build();
 
   const photo = photoField(g, rec?.photo);
   let saving = false;
+  let form;
 
   // People left out of the last expense are left out again, so say so where it can't be missed.
   const same = leftOut.length > 0 && h('p', { class: 'same' }, h('span', { class: 'grow' }, `Without ${listOf(leftOut.map((m) => midName(g, m)))}, like last time`),
     h('button', { class: 'textbtn', type: 'button', onclick: () => { for (const m of ids) typed.equal[m] = true; build(); same.remove(); } }, 'Include everyone'));
-  const titleInput = h('input', { name: 'title', maxlength: 100, autocomplete: 'off', enterkeyhint: 'done', placeholder: 'Dinner', value: rec?.title || '', oninput: () => suggest() });
+  const titleInput = h('input', { name: 'title', maxlength: 100, autocomplete: 'off', enterkeyhint: 'done', placeholder: 'What was it for?', 'aria-label': 'What was it for?', value: rec?.title || '', oninput: () => suggest() });
+  const mark = h('span', { 'aria-hidden': 'true' });
   const ideas = h('div', { class: 'ideas' });
-  const suggest = () => ideas.replaceChildren(...(rec ? [] : suggestTitles(store.records(g, 'expense'), titleInput.value)).map((title) => h('button', {
+  const suggest = () => {
+    const kind = kindOf(titleInput.value);
+    mark.className = `kind k-${kind}`;
+    mark.replaceChildren(icon(PICTURES[kind]));
+    ideas.replaceChildren(...(rec ? [] : suggestTitles(store.records(g, 'expense'), titleInput.value)).map((title) => h('button', {
     class: 'idea', type: 'button', onclick: () => { titleInput.value = title; suggest(); document.activeElement?.blur(); },
-  }, title)));
+    }, title)));
+  };
   suggest();
 
-  return h('form', {
-    class: 'screen', onsubmit: async (e) => {
+  form = h('form', {
+    class: 'screen', onchange: () => refresh(), onsubmit: async (e) => {
       e.preventDefault();
       if (saving) return;
       const data = new FormData(e.target);
@@ -782,19 +869,22 @@ function expenseForm(g, rec) {
       up(`/g/${g.id}`);
     },
   },
-  topbar(rec ? 'Edit expense' : 'Add expense', `/g/${g.id}`),
-  amount.el,
+  topbar(rec ? 'Edit expense' : 'Add expense', `/g/${g.id}`, { sign: 'close', inside: amount.el }),
   same,
-  h('div', null, field('What for?', titleInput), ideas),
-  field('Date', h('input', { type: 'date', name: 'date', value: rec?.date || today() })),
+  h('div', { class: 'card what' }, h('div', { class: 'line' }, mark, titleInput, photo.el), photo.note, ideas),
   payer.el,
-  photo.el,
-  h('h2', null, 'Split'),
-  segmented('Split', [['equal', 'Equally'], ['amount', 'Amounts'], ['percent', 'Percent'], ['shares', 'Shares']], mode, (v) => { mode = v; build(); }),
-  list, status,
+  card('Split between', each,
+    segmented('Split', [['equal', 'Equally'], ['amount', 'Amounts'], ['percent', 'Percent'], ['shares', 'Shares']], mode, (v) => { mode = v; build(); }),
+    list, status),
+  whenField(rec?.date),
+  after,
   rec && h('button', { class: 'textbtn danger', type: 'button', onclick: () => removeWithUndo(g, rec, 'Expense') }, 'Delete expense'),
-  h('div', { class: 'dock' }, h('button', { class: 'btn primary' }, rec ? 'Save changes' : 'Add expense')));
+  h('div', { class: 'dock' }, h('button', { class: 'btn primary' }, rec ? 'Save changes' : 'Save expense')));
+  build();
+  return form;
 }
+
+const whenField = (date) => h('label', { class: 'card when' }, h('span', null, 'When'), h('input', { type: 'date', name: 'date', value: date || today() }));
 
 /* ---------- Venmo ---------- */
 
@@ -830,7 +920,7 @@ function venmoBox(g, { from, to, amount, currency }) {
       },
     }, paying ? `Pay ${other.name} in Venmo` : `Request from ${other.name} in Venmo`),
     h('p', { class: 'hint' }, other.venmo ? `Goes to @${other.venmo}. Check it’s them before you ${paying ? 'pay' : 'send the request'}.`
-      : `${other.name} hasn’t added a Venmo username, so you’ll need to pick them in Venmo. They can add it in Group settings.`),
+      : `${other.name} hasn’t added a Venmo username, so you’ll need to pick them in Venmo. They can add it in the Group tab.`),
   ];
 }
 
@@ -841,11 +931,17 @@ function paymentForm(g, rec, preset = {}) {
   const ids = [...new Set([...membersOf(g).map((m) => m.id), start.from, start.to].filter((m) => g.records[m]))];
   const from = start.from || g.me;
   const to = start.to || ids.find((m) => m !== from);
-  const payer = payerPicker(g, ids, from, 'from', 'Who paid');
+  const payer = payerPicker(g, ids, from, 'from', 'Who paid?');
   const amount = amountField(g, start, () => refreshVenmo());
   const venmo = h('div', { class: 'stack' });
   const picked = (name) => form.querySelector(`input[name=${name}]:checked`)?.value;
-  const refreshVenmo = () => venmo.replaceChildren(...(rec ? [] : venmoBox(g, { from: picked('from'), to: picked('to'), amount: amount.value(), currency: amount.currency() })));
+  const after = h('p', { class: 'afterwards', 'aria-live': 'polite' });
+  const id = rec?.id || store.randomId(9);
+  const refreshVenmo = () => {
+    const now = { from: picked('from'), to: picked('to'), amount: amount.value() };
+    venmo.replaceChildren(...(rec ? [] : venmoBox(g, { ...now, currency: amount.currency() })));
+    after.replaceChildren(...(now.amount && now.from !== now.to ? afterwards(g, { id, kind: 'payment', date: today(), ...now, ...amount.tag() }) : []));
+  };
   const form = h('form', {
     class: 'screen', onchange: () => refreshVenmo(), onsubmit: (e) => {
       e.preventDefault();
@@ -855,16 +951,16 @@ function paymentForm(g, rec, preset = {}) {
       if (data.get('from') === data.get('to')) return toast('Pick two different people');
       if (!data.get('date')) return toast('Pick a date');
       if (!payer.settleName()) return;
-      store.change(g.id, { id: rec?.id || store.randomId(9), kind: 'payment', from: data.get('from'), to: data.get('to'), amount: value, date: data.get('date'), ...amount.tag() });
+      store.change(g.id, { id, kind: 'payment', from: data.get('from'), to: data.get('to'), amount: value, date: data.get('date'), ...amount.tag() });
       up(`/g/${g.id}`);
       toast('Payment recorded');
     },
   },
-  topbar(rec ? 'Edit payment' : 'Record a payment', `/g/${g.id}`),
-  amount.el,
+  topbar(rec ? 'Edit payment' : 'Record a payment', `/g/${g.id}`, { tone: 'pay', sign: 'close', inside: amount.el }),
   payer.el,
-  personPicker(g, ids, to, 'to', 'Paid to'),
-  field('Date', h('input', { type: 'date', name: 'date', value: start.date || today() })),
+  personPicker(g, ids, to, 'to', 'Who got the money?'),
+  whenField(start.date),
+  after,
   venmo,
   h('p', { class: 'hint' }, 'Once the money has been sent, tap Record payment. Evens doesn’t move any money itself.'),
   rec && h('button', { class: 'textbtn danger', type: 'button', onclick: () => removeWithUndo(g, rec, 'Payment') }, 'Delete payment'),
@@ -885,7 +981,7 @@ function convertForm(g) {
   const main = metaOf(g).currency;
   const entries = countedOf(g).sort(newestFirst);
   if (!entries.length) {
-    return h('div', { class: 'screen' }, topbar('Convert a currency', `/g/${g.id}`), h('p', { class: 'empty' }, 'Add an expense first, then you can convert it.'));
+    return h('div', { class: 'screen' }, topbar('Convert a currency', `/g/${g.id}`, { tone: 'pay' }), h('p', { class: 'empty' }, 'Add an expense first, then you can convert it.'));
   }
   const present = [...new Set(entries.map((r) => r.currency))];
   const all = [...new Set([main, ...present, ...CURRENCIES])];
@@ -990,7 +1086,7 @@ function convertForm(g) {
       toast(`${rec.from} converted to ${rec.to}`, { label: 'Undo', run: () => store.change(g.id, { ...rec, deleted: true }) });
     },
   },
-  topbar('Convert a currency', `/g/${g.id}`),
+  topbar('Convert a currency', `/g/${g.id}`, { tone: 'pay' }),
   h('div', { class: 'pair' }, field('From', from), field('To', to)),
   h('fieldset', null, h('legend', { class: 'label' }, 'Exchange rate'),
     h('div', { class: 'rate' }, left, rate, right,
@@ -1014,7 +1110,7 @@ function conversionScreen(g, rule) {
     render();
     toast(`New ${rule.from} expenses won’t be converted`);
   };
-  return h('div', { class: 'screen' }, topbar('Currency conversion', `/g/${g.id}`),
+  return h('div', { class: 'screen' }, topbar('Currency conversion', `/g/${g.id}`, { tone: 'pay' }),
     h('div', null, h('h2', { class: 'big' }, `${rule.from} converted to ${rule.to}`), h('p', null, rateText(rule)), h('p', { class: 'hint' }, dayLabel(rule.date))),
     covered.length ? h('ul', { class: 'list' }, covered.map((r) => h('li', { class: 'row' },
       h('span', { class: 'grow' }, h('b', null, entryTitle(g, r)), h('small', null, format(original(r).amount, currencyOf(g, original(r))))),
@@ -1057,7 +1153,8 @@ function settings(g) {
     if (name !== rec.name) { store.put(g.id, { ...g.records[rec.id], name, open: undefined }); toast('Saved'); }
   };
   const nameInput = (rec, label, max) => h('input', { value: rec.open ? '' : rec.name, placeholder: rec.open ? `${rec.name} (no name)` : '', maxlength: max, 'aria-label': label, autocomplete: 'off', onchange: (e) => rename(rec, e.target) });
-  return h('div', { class: 'screen' }, topbar('Group settings', path),
+  const count = membersOf(g).length;
+  return [tabHead('Group', `${count} ${count === 1 ? 'person' : 'people'}`, 'group', inviteButton(g)),
     field('Group name', nameInput(meta, 'Group name', 80)),
     h('h2', null, 'People'),
     h('ul', { class: 'stack' }, membersOf(g).map((m) => h('li', { class: 'inline' }, avatar(g, m.id, store.syncEnabled && !hasJoined(g, m)),
@@ -1091,8 +1188,7 @@ function settings(g) {
     }), 'So friends can pay you in a couple of taps. Anyone with a link to your groups can see it.'),
     h('h2', null, 'This group'),
     h('div', { class: 'stack' },
-      store.syncEnabled && h('button', { class: 'btn', type: 'button', onclick: () => share(g) }, 'Invite with a link'),
-      store.syncEnabled && h('p', { class: 'hint' }, 'Anyone with the link can see and change this group, so only send it to people in it.'),
+      store.syncEnabled && h('p', { class: 'hint' }, 'Anyone with the invite link can see and change this group, so only send it to people in it.'),
       h('button', { class: 'btn', type: 'button', onclick: () => { store.setMe(g.id, null, true); swap(path); } }, 'I’m a different person'),
       h('button', {
         class: 'btn', type: 'button', onclick: () => {
@@ -1110,7 +1206,7 @@ function settings(g) {
           photos.forget(g.id);
           swap('/');
         },
-      }, 'Remove from this phone')));
+      }, 'Remove from this phone'))];
 }
 
 /* ---------- router ---------- */
@@ -1130,7 +1226,6 @@ function screen() {
   if (page === 'add') return expenseForm(g);
   if (page === 'pay') return paymentForm(g, null, { from: rest[0], to: rest[1], amount: Number(rest[2]) || 0, currency: /^[A-Z]{3}$/.test(rest[3] || '') ? rest[3] : undefined });
   if (page === 'convert') return convertForm(g);
-  if (page === 'settings') return settings(g);
   if (page === 'e') {
     const rec = g.records[rest[0]];
     if (rec && !rec.deleted && rec.kind === 'expense') return expenseForm(g, rec);
@@ -1142,17 +1237,21 @@ function screen() {
 
 // Match the phone's status bar to the top of the screen.
 function tint() {
-  const top = app.querySelector('.hero, .intro') || document.body;
+  const top = app.querySelector('.cover, .band') || document.body;
   document.querySelectorAll('meta[name=theme-color]').forEach((m) => { m.content = getComputedStyle(top).backgroundColor; });
 }
 
 // Which entries each group's list last showed, so only new ones animate in.
 const seen = new Map();
 function animate(el, g, { way, tab }) {
-  if (tab) motion.slide(el.querySelector('.segmented')?.nextElementSibling, tab);
+  if (tab) motion.slide(el.querySelector('.tabbody'), tab);
   else if (way) motion.slide(el, way);
   if (tab || way) el.querySelectorAll('.axis i').forEach(motion.grow);
-  el.querySelectorAll('[data-count]').forEach((n) => motion.count(n, n.dataset.count, Number(n.dataset.value), (v) => format(Math.abs(v), n.dataset.currency)));
+  el.querySelectorAll('[data-count]').forEach((n) => motion.count(n, n.dataset.count, Number(n.dataset.value), (v) => {
+    // Whole amounts on the way, so the cents don't flicker.
+    const unit = 10 ** digitsFor(n.dataset.currency);
+    return format(Math.abs(v === Number(n.dataset.value) ? v : Math.round(v / unit) * unit), n.dataset.currency);
+  }));
   const rows = [...el.querySelectorAll('li[data-id]')];
   if (g && el.querySelector('.days, .empty') && baseOf(current()) === current()) {
     const before = seen.get(g.id);

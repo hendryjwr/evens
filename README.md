@@ -43,8 +43,12 @@ Create a group, tap **Invite** and send the link. To install it, open the link, 
 
 ## Changing the look
 
-The colours are all in [`theme.css`](theme.css). The paper flags are `icons/papel-picado.svg`; set `--bunting: none` to
-remove them.
+Each look is a folder in [`themes/`](themes): a `theme.css` with the colours, a `cover.svg` for the picture on each
+group's first page, and optionally something to hang along the top (Mexico has paper flags). There are two:
+`mexico` and `anywhere`.
+
+To switch, change `themes/mexico/` to another folder's name in `index.html` and in the `FILES` list in `sw.js`. The app
+icon is separate, in `icons/`. The look applies to every group.
 
 ## Good to know
 

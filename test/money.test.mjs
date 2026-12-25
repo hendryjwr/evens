@@ -184,3 +184,15 @@ test('pictures are guessed from whole words, in English and Spanish', async () =
   for (const [title, kind] of Object.entries(want)) assert.equal(kindOf(title), kind, title);
   for (const kind of Object.values(want)) assert.ok(PICTURES[kind]);
 });
+
+test('whole amounts are shown without cents, and nothing else changes', async () => {
+  const { format } = await import('../js/money.js');
+  const digits = (text) => text.replace(/[^\d.,-]/g, '');
+  assert.match(digits(format(600000, 'MXN')), /^6[.,]?000$/);
+  assert.match(digits(format(100000000, 'USD')), /^1[.,]000[.,]000$/);
+  assert.match(digits(format(600050, 'USD')), /^6[.,]?000[.,]50$/);
+  assert.match(digits(format(600010, 'USD')), /^6[.,]?000[.,]10$/);
+  assert.equal(digits(format(0, 'USD')), '0');
+  assert.match(digits(format(6000, 'JPY')), /^6[.,]?000$/);
+  assert.match(digits(format(-92800, 'MXN')), /^-928$/);
+});

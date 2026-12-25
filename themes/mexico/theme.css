@@ -1,0 +1,14 @@
+/* Mexico: Casa Gilardi's walls, papel picado and a pyramid at sunset.
+   To change the look, point index.html at another folder in themes/. */
+:root {
+  color-scheme: only light;
+  --bg: #fff3ea; --card: #fff; --ink: #2b1533; --soft: #6d5570; --line: #f3e3e0; --field: #a5868f; --track: #f8e4e0;
+  --brand: #c4125f; --accent: #ffc53d; --plus: #08705a; --minus: #b8321a; --bar-plus: #08907a; --bar-minus: #dc5636;
+  --head-add: #c4125f; --head-pay: #08705a; --head-activity: #5b2a86; --head-group: #1b55c9; --head-minus: #b8391c;
+  --title-shadow: #8c1450;
+  --shadow: 0 1px 2px rgb(80 24 50 / .05), 0 8px 24px rgb(90 20 60 / .1);
+  --eat: #ffe3a3; --eat-ink: #7a4300; --travel: #dbe5ff; --travel-ink: #1f4fc4; --see: #cfeee2; --see-ink: #08604d; --buy: #ffdbea; --buy-ink: #a80d5a;
+  --flags: 1.75rem;
+}
+.art { background: #c4125f url(cover.svg) center bottom / cover no-repeat; }
+.flags { background: url(flags.svg) center top / auto 100% repeat-x; }

@@ -6,9 +6,12 @@ export function digitsFor(currency) {
   return new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits;
 }
 
+// Whole amounts lose their cents: "$6,000", but "$6,000.50".
 export function format(minor, currency) {
+  const whole = minor % 10 ** digitsFor(currency) === 0;
   return new Intl.NumberFormat(undefined, {
     style: 'currency', currency, currencyDisplay: 'symbol', // MX$ and US$, never just $ for both
+    ...(whole && { minimumFractionDigits: 0, maximumFractionDigits: 0 }),
   }).format(minor / 10 ** digitsFor(currency));
 }
 
