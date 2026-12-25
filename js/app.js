@@ -165,6 +165,23 @@ const ICONS = {
   settings: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6M3 19c0-3 2.500-5 6-5s6 2 6 5M16 5.500a3 3 0 0 1 0 5.500M17.500 14.500c2 .5 3.500 2 3.500 4.500',
 };
 
+// How a group looks, for everyone in it. The first trip's group was made before there was a choice.
+const LOOKS = [['default', 'Default'], ['mexico', 'Mexico']];
+function lookOf(g) {
+  const look = metaOf(g).look ?? 'mexico';
+  return LOOKS.some(([id]) => id === look) ? look : 'default';
+}
+let pageLook = 'default';
+function wear(look) {
+  pageLook = look;
+  document.documentElement.dataset.look = look;
+}
+const lookPicker = (value, onpick) => h('fieldset', null, h('legend', { class: 'label' }, 'Look'),
+  h('div', { class: 'looks' }, LOOKS.map(([id, label]) => h('label', { class: 'look' },
+    h('input', { type: 'radio', name: 'look', value: id, checked: id === value, onchange: () => onpick(id) }),
+    h('span', { class: 'art', 'data-look': id }), h('span', { class: 'who' }, label)))),
+  h('p', { class: 'hint' }, 'Everyone in the group sees the same look.'));
+
 const flags = () => h('div', { class: 'flags', 'aria-hidden': 'true' });
 
 // The coloured top of a page. `inside` sits in the colour, under the title.
@@ -176,10 +193,35 @@ function topbar(title, parent, { tone: colour = 'add', sign = 'back', inside } =
     inside);
 }
 
-// The trip's picture, with its name on it. The picture itself belongs to the theme.
-function cover(title, ...bar) {
-  return h('header', { class: 'cover art' }, flags(), h('div', { class: 'bar' }, bar), h('h1', { class: [...title].length > 22 ? 'long' : null }, title));
+// The trip's picture, with its name above it. The picture itself belongs to the look.
+// The bar stays at the top of the screen, and takes over the title as the big one scrolls away.
+const topline = (title, colour, left, right) => h('div', { class: `topline ${colour}` }, left, h('span', { class: 'mini', 'aria-hidden': 'true' }, title), right);
+const cover = (title, left, right) => [topline(title, 'cover-line', left, right),
+  h('header', { class: 'cover art', 'data-look': pageLook }, flags(), h('h1', { class: [...title].length > 22 ? 'long' : null }, title))];
+
+// How far the big title has gone into the bar: 0 at rest, 1 once the bar has taken over.
+function collapse() {
+  const line = app.querySelector('.topline');
+  const title = line?.nextElementSibling.querySelector('h1');
+  if (!title) return;
+  const mini = line.querySelector('.mini');
+  const start = Math.max(0, title.offsetTop - line.offsetHeight);
+  const end = Math.max(start + 1, title.offsetTop + title.offsetHeight / 2 - mini.offsetTop - mini.offsetHeight / 2); // lined up with the bar
+  let p = Math.min(1, Math.max(0, (scrollY - start) / (end - start)));
+  if (motion.still()) p = Math.round(p);
+  line.parentElement.style.setProperty('--gone', p.toFixed(3));
+  // A title on one line glides into the bar. A longer one fades across.
+  const size = parseFloat(getComputedStyle(title).fontSize);
+  const glide = title.offsetHeight < size * 1.7 && !motion.still();
+  line.parentElement.classList.toggle('gliding', glide && p > 0);
+  if (!glide || !p) { mini.style.transform = ''; return; }
+  const left = Math.max(0, 1 - p * 1.7); // shrinks early, so it's small by the time it's between the buttons
+  const shrink = 1 + (size / parseFloat(getComputedStyle(mini).fontSize) - 1) * left;
+  const across = (parseFloat(getComputedStyle(line).paddingLeft) - mini.offsetLeft) * left;
+  mini.style.transform = `translate(${across}px, ${(end - start) * (1 - p)}px) scale(${shrink})`;
 }
+addEventListener('scroll', collapse, { passive: true });
+addEventListener('resize', collapse);
 
 // A white box with a heading, and maybe something on the right of it.
 const card = (label, side, ...inside) => h('section', { class: 'card', role: 'group', 'aria-label': label }, h('div', { class: 'cardhead' }, h('h2', null, label), side), inside);
@@ -237,6 +279,9 @@ const CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'NZD', 'JPY', 'CHF', 'SEK
 const currencyNames = new Intl.DisplayNames(undefined, { type: 'currency' });
 const currencyName = (c) => currencyNames.of(c);
 
+// "MX$" for MXN, the same as in amounts elsewhere.
+const signOf = (c) => new Intl.NumberFormat(undefined, { style: 'currency', currency: c }).formatToParts(0).find((p) => p.type === 'currency').value;
+
 // The big amount box, with a currency menu that lists the group's own currencies first.
 function amountField(g, rec, onchange) {
   const main = metaOf(g).currency;
@@ -244,17 +289,24 @@ function amountField(g, rec, onchange) {
   const used = [...new Set([main, start, ...['expense', 'payment'].flatMap((kind) => store.records(g, kind)).map((r) => currencyOf(g, r))])];
   const option = (c) => h('option', { value: c, selected: c === start }, `${c} · ${currencyName(c)}`);
   const code = h('span', { 'aria-hidden': 'true' });
+  const sign = h('span', { class: 'sign', 'aria-hidden': 'true' });
+  const size = h('span', { class: 'size', 'aria-hidden': 'true' }); // the same text, unseen, so the box is as wide as what's in it
   const note = h('p', { class: 'counts' });
   const input = h('input', { name: 'amount', autocomplete: 'off', oninput: () => { show(); onchange?.(); }, value: rec.amount ? toInput(rec.amount, digitsFor(start)).replace(/\.0+$/, '') : '' });
   const select = h('select', { 'aria-label': 'Currency', onchange: () => { show(); onchange?.(); } },
     h('optgroup', { label: 'In this group' }, used.map(option)),
     h('optgroup', { label: 'Other currencies' }, CURRENCIES.filter((c) => !used.includes(c)).map(option)));
+  const box = h('label', null, sign, h('span', { class: 'fit' }, size, input));
   const digits = () => digitsFor(select.value);
   const show = () => {
     code.textContent = select.value;
+    sign.textContent = signOf(select.value);
     input.setAttribute('aria-label', `Amount in ${currencyName(select.value)}`);
     input.inputMode = digits() ? 'decimal' : 'numeric';
     input.placeholder = digits() ? '0.00' : '0';
+    size.textContent = input.value || input.placeholder;
+    const long = size.textContent.length + sign.textContent.length;
+    box.className = long > 12 ? 'figure longest' : long > 9 ? 'figure long' : 'figure';
     const amount = parseDecimal(input.value, digits()) || 0;
     const now = counted({ kind: 'payment', amount });
     note.replaceChildren(...(now.via.length ? [h('b', null, amount ? `≈ ${format(now.amount, now.currency)}` : `Counts in ${now.currency}`), h('span', null, now.via.map(rateText).join(', '))] : []));
@@ -264,7 +316,7 @@ function amountField(g, rec, onchange) {
     { ...entry, id: rec.id || '', currency: select.value }], main)[0];
   show();
   return {
-    el: h('div', { class: 'amount' }, h('span', { class: 'currency' }, code, icon(ICONS.down), select), h('label', null, input), note),
+    el: h('div', { class: 'amount' }, h('span', { class: 'currency' }, code, icon(ICONS.down), select), box, note),
     input,
     currency: () => select.value,
     counted,
@@ -316,7 +368,7 @@ function home() {
       const mine = mineOf(g);
       const people = membersOf(g);
       return h('li', null, h('a', { class: 'postcard', href: `#/g/${g.id}` },
-        h('span', { class: 'art' }, h('b', null, metaOf(g).name)),
+        h('span', { class: 'art', 'data-look': lookOf(g) }, h('b', null, metaOf(g).name)),
         h('span', { class: 'row' },
           h('span', { class: 'grow' }, h('span', { class: 'stackd' }, people.slice(0, 5).map((m) => avatar(g, m.id)), people.length > 5 && h('small', null, `+${people.length - 5}`))),
           h('span', { class: 'side' }, mine.length ? mine.map(([c, v]) => h('span', { class: tone(v) }, h('small', null, v > 0 ? 'you’re owed ' : 'you owe '), h('b', null, format(Math.abs(v), c)))) : h('small', null, 'all even')))));
@@ -362,7 +414,7 @@ function newGroup() {
       const lower = [me, ...friends.map((f) => f.name)].map((s) => s.toLowerCase());
       if (new Set(lower).size !== lower.length) return toast('Two people have the same name. Add an initial?');
       localStorage.setItem('evens:currency', data.get('currency'));
-      const g = store.createGroup(name, data.get('currency'), me, friends);
+      const g = store.createGroup(name, data.get('currency'), me, friends, data.get('look'));
       const venmo = store.allGroups().map((x) => x.records[x.me]).find((m) => m?.name === me && m.venmo)?.venmo;
       if (venmo) store.put(g.id, { ...g.records[g.me], venmo });
       swap(`/g/${g.id}`);
@@ -372,6 +424,7 @@ function newGroup() {
   field('Group name', h('input', { name: 'name', maxlength: 80, required: true, autocomplete: 'off', placeholder: 'Lisbon trip' })),
   field('Main currency', h('select', { name: 'currency' }, CURRENCIES.map((c) => h('option', { value: c, selected: c === last }, `${c} · ${currencyName(c)}`))),
     'New expenses start in this. You can switch any of them to another currency.'),
+  lookPicker('default', (look) => { wear(look); tint(); }),
   field('Your name', h('input', { name: 'me', maxlength: 40, required: true, autocomplete: 'given-name' })),
   h('div', { class: 'counter', role: 'group', 'aria-label': 'How many people, including you' },
     h('span', { class: 'grow' }, h('b', null, 'How many people?'), h('small', null, 'Including you')), fewer, headcount, more),
@@ -502,8 +555,8 @@ const inviteButton = (g) => store.syncEnabled && h('button', { class: 'pill', ty
 const groupCover = (g) => cover(metaOf(g).name,
   h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'All groups', onclick: () => up('/') }, icon(ICONS.back)), inviteButton(g));
 
-const tabHead = (title, sub, colour, side) => h('header', { class: `band tab ${colour}` }, flags(),
-  h('div', { class: 'bar' }, h('div', { class: 'grow' }, h('h1', null, title), h('p', null, sub)), side));
+const tabHead = (title, sub, colour, side) => [topline(title, `${colour} tab-line`), h('header', { class: `band tab ${colour}` }, flags(),
+  h('div', { class: 'bar' }, h('div', { class: 'grow' }, h('h1', null, title), h('p', null, sub)), side))];
 
 function tabBar(g, tab) {
   const path = `/g/${g.id}`;
@@ -534,7 +587,7 @@ function statusCard(g, plan) {
       : standings(g.id, mine, 'You’re owed', 'You owe', 'Your balance'),
     single && h('a', { class: 'pill accent', href: payLink(g, only) }, 'Settle up'),
     lines.length > 1 && h('ul', null, top.map((p) => h('li', null, h('a', { class: 'line', href: payLink(g, p) }, avatar(g, otherOf(p)),
-      h('span', { class: 'grow' }, p.from === g.me ? `Pay ${nameOf(g, otherOf(p))}` : `${nameOf(g, otherOf(p))} pays you`), h('b', null, format(p.amount, p.currency)), h('span', { class: 'pill accent' }, 'Settle'))))),
+      h('span', { class: 'grow' }, h('span', null, p.from === g.me ? `Pay ${nameOf(g, otherOf(p))}` : `${nameOf(g, otherOf(p))} pays you`), h('b', null, format(p.amount, p.currency))), h('span', { class: 'pill accent' }, 'Settle'))))),
     top.length < lines.length && h('button', { class: 'textbtn', type: 'button', onclick: () => swap(`/g/${g.id}/balances`) }, `See all ${lines.length}`)),
   notes.length > 0 && h('div', { class: 'notes' }, notes.map((text) => h('p', null, text)))].filter(Boolean);
 }
@@ -628,7 +681,7 @@ function balancesTab(g, plan) {
   const n = plan.length;
   const sorted = [...plan].sort((a, b) => (b.from === g.me) - (a.from === g.me) || (b.to === g.me) - (a.to === g.me));
   return [
-    tabHead(n ? `${NUMBERS[n] || n} ${n === 1 ? 'payment' : 'payments'} to go` : 'Everyone’s even', n ? 'Then everyone is even' : 'Nothing to pay', 'pay'),
+    [tabHead(n ? `${NUMBERS[n] || n} ${n === 1 ? 'payment' : 'payments'} to go` : 'Everyone’s even', n ? 'Then everyone is even' : 'Nothing to pay', 'pay')],
     n > 0 && h('ul', { class: 'tickets' }, sorted.map((p) => ticket(g, p))),
     n > 0 && h('p', { class: 'hint' }, `Tap a payment once it’s been made to record it. Debts are simplified, so there are as few payments as possible.${nets.length > 1 ? ' Each currency is settled on its own.' : ''}`),
     shown.map(([c, net], i) => card(shown.length > 1 ? `Balances · ${currencyName(c)}` : 'Everyone’s balance', null,
@@ -804,6 +857,7 @@ function expenseForm(g, rec) {
     const now = r.shares && total() ? amount.counted({ kind: 'expense', amount: total(), payer: g.me, shares: r.shares }) : null;
     const both = (v, m) => `${format(v, currency)}${now.via.length ? ` ≈ ${format(now.shares[m] || 0, now.currency)}` : ''}`;
     for (const m of ids) cells[m].textContent = !now ? '' : mode !== 'amount' ? both(r.shares[m] || 0, m).replace(' ≈', '\n≈') : now.via.length && r.shares[m] ? `≈ ${format(now.shares[m] || 0, now.currency)}` : '';
+    list.querySelectorAll('.money').forEach((el) => { el.textContent = signOf(currency); });
     const left = r.left && (mode === 'percent' ? `${Math.abs(r.left) / 100}%` : format(Math.abs(r.left), currency));
     status.textContent = !total() ? '' : r.error || (left ? `${left} ${r.left > 0 ? 'left to assign' : 'too much'}` : '');
     const parts = Object.entries(r.shares || {}).filter(([, v]) => v);
@@ -828,7 +882,7 @@ function expenseForm(g, rec) {
         refresh();
       } }, by > 0 ? '+' : '−');
       return h('li', { class: 'line' }, avatar(g, m), h('span', { class: 'grow' }, h('b', null, nameOf(g, m)), cells[m]),
-        mode === 'shares' && step(-1), input, mode === 'percent' && h('span', { class: 'unit' }, '%'), mode === 'shares' && step(1));
+        mode === 'shares' && step(-1), mode === 'amount' && h('span', { class: 'unit money' }, signOf(amount.currency())), input, mode === 'percent' && h('span', { class: 'unit' }, '%'), mode === 'shares' && step(1));
     })));
     refresh();
   }
@@ -1161,6 +1215,7 @@ function settings(g) {
   const count = membersOf(g).length;
   return [tabHead('Group', `${count} ${count === 1 ? 'person' : 'people'}`, 'group', inviteButton(g)),
     field('Group name', nameInput(meta, 'Group name', 80)),
+    lookPicker(lookOf(g), (look) => { store.put(g.id, { ...store.getGroup(g.id).records.meta, look }); wear(look); tint(); }),
     h('h2', null, 'People'),
     h('ul', { class: 'stack' }, membersOf(g).map((m) => h('li', { class: 'inline' }, avatar(g, m.id, store.syncEnabled && !hasJoined(g, m)),
       h('div', { class: 'grow' }, nameInput(m, `Name of ${m.name}`, 40),
@@ -1267,8 +1322,10 @@ function animate(el, g, { way, tab }) {
 
 let shown = '';
 function render(moving = {}) {
-  const el = screen();
   const path = current();
+  const here = store.getGroup(path.split('/')[2]);
+  wear(path.startsWith('/g/') && here ? lookOf(here) : 'default');
+  const el = screen();
   const moved = shown !== path;
   shown = path;
   app.replaceChildren(el);
@@ -1277,6 +1334,7 @@ function render(moving = {}) {
   document.title = g ? `${metaOf(g).name} · Evens` : 'Evens';
   if (moved && path.endsWith('/add')) el.querySelector('[name=amount]')?.focus({ preventScroll: true });
   animate(el, g, moving);
+  collapse();
 }
 
 let later;

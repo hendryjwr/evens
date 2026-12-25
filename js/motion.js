@@ -2,6 +2,7 @@
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const EASE = 'cubic-bezier(.2, .8, .2, 1)';
 let until = 0;
+export const still = () => reduced.matches;
 
 // How long to leave the screen alone so a redraw doesn't cut a movement short.
 export const settling = () => Math.max(0, until - performance.now());

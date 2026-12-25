@@ -43,12 +43,16 @@ Create a group, tap **Invite** and send the link. To install it, open the link, 
 
 ## Changing the look
 
-Each look is a folder in [`themes/`](themes): a `theme.css` with the colours, a `cover.svg` for the picture on each
-group's first page, and optionally something to hang along the top (Mexico has paper flags). There are two:
-`mexico` and `anywhere`.
+A group has a look, chosen when it's made or later in the Group tab, and everyone in it sees the same one. Each look is
+a folder in [`themes/`](themes): a `theme.css` with the colours, a `cover.svg` picture, and optionally something to hang
+along the top (Mexico has paper flags). `default` is also used for pages that don't belong to a group.
 
-To switch, change `themes/mexico/` to another folder's name in `index.html` and in the `FILES` list in `sw.js`. The app
-icon is separate, in `icons/`. The look applies to every group.
+To add one: copy a folder, change the colours and the name in `data-look="…"`, and add it to `LOOKS` in `js/app.js`, the
+stylesheets in `index.html` and the `FILES` list in `sw.js`. Keep the top third of the picture plain sky: titles go
+above it. The app icon is separate, in `icons/`.
+
+Titles use [Lilita One](https://fonts.google.com/specimen/Lilita+One) by Juan Montoreano, under the
+[SIL Open Font License](https://openfontlicense.org).
 
 ## Good to know
 

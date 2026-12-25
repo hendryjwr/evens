@@ -1,4 +1,5 @@
 /* Colours and pictures are in themes/. */
+@font-face { font-family: "Lilita One"; src: url(fonts/lilita-one.woff2) format("woff2"); font-display: swap; }
 * { box-sizing: border-box; margin: 0; }
 body {
   background: var(--bg); color: var(--ink); -webkit-text-size-adjust: 100%;
@@ -6,9 +7,9 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 #app { overflow-x: clip; } /* sliding screens must not widen the page */
-:root { --round: ui-rounded, "SF Pro Rounded", system-ui, sans-serif; --display: var(--round); --display-weight: 900; }
+:root { color-scheme: only light; --round: ui-rounded, "SF Pro Rounded", system-ui, sans-serif; --display: "Lilita One", var(--round); --display-weight: 400; --picture: max(100%, 24rem) auto; }
 h1, h2, strong, .btn, .pill, .amount, .avatar, .tabbar { font-family: var(--round); }
-h1, strong, .postcard .art b { font-family: var(--display); font-weight: var(--display-weight); letter-spacing: -.015em; }
+h1, strong, .postcard .art b { font-family: var(--display); font-weight: var(--display-weight); }
 ul { list-style: none; padding: 0; }
 small { font-size: .8125rem; color: var(--soft); }
 b { font-weight: 600; }
@@ -36,11 +37,27 @@ button, input, select { font: inherit; color: inherit; }
 .bar { display: flex; align-items: center; gap: .25rem; min-height: 3.5rem; margin: 0 -.5rem; }
 .bar > :last-child:not(.iconbtn) { margin-right: .5rem; }
 .bar h1 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.5rem; line-height: 1.2; }
-.cover { min-height: 19.5rem; }
-.cover .bar { justify-content: space-between; }
-.cover h1 { max-width: 62%; font-size: clamp(2.25rem, 11vw, 3rem); line-height: .98; text-shadow: 0 .1875rem 0 var(--title-shadow); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; padding-bottom: .25rem; }
-.cover h1.long { font-size: clamp(1.625rem, 7.5vw, 2.125rem); max-width: 75%; }
-.cover .iconbtn { background: rgb(0 0 0 / .28); }
+/* Stays at the top. As the big title goes under it, it fills with colour and shows the title small and flat. */
+.topline {
+  position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: .5rem; color: #fff;
+  height: calc(3.5rem + env(safe-area-inset-top)); margin: calc(var(--flags) - env(safe-area-inset-top)) calc(-1 * var(--side)) 0; padding: env(safe-area-inset-top) var(--side) 0;
+  background-color: color-mix(in srgb, var(--line-colour) calc(min(1, var(--gone, 0) * 4) * 100%), transparent);
+  box-shadow: 0 .25rem 1rem rgb(40 10 30 / calc(var(--gone, 0) * .22));
+}
+.topline.cover-line { --line-colour: var(--head-add); } .topline.pay { --line-colour: var(--head-pay); } .topline.activity { --line-colour: var(--head-activity); } .topline.group { --line-colour: var(--head-group); }
+.topline .iconbtn { margin-left: -.5rem; background: rgb(0 0 0 / .28); }
+.topline .mini { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 1.3125rem/1.3 var(--display); opacity: clamp(0, var(--gone, 0) * 2.5 - 1.5, 1); transform: translateY(calc((1 - var(--gone, 0)) * 1.25rem)); }
+.topline :focus-visible { outline-color: #fff; }
+.topline + header { margin-top: calc(-4.5rem - env(safe-area-inset-top) - var(--flags)); }
+.tab-line { pointer-events: none; }
+.gliding .topline .mini { opacity: 1; will-change: transform; overflow: visible; transform-origin: left center; text-shadow: 0 calc(.0875rem * (1 - var(--gone))) 0 var(--title-shadow); }
+.gliding .tab-line .mini { text-shadow: none; }
+.gliding .topline + header h1 { opacity: 0; }
+.topline + header h1 { transform-origin: left bottom; transform: scale(calc(1 - var(--gone, 0) * .45)); opacity: clamp(0, 2.2 - var(--gone, 0) * 2.2, 1); }
+/* The picture starts below the title, however long that is. The highest thing in each picture is 118 of 340 down. */
+.cover::after { content: ""; display: block; min-height: 9.5rem; aspect-ratio: 560 / 222; margin: .25rem calc(-1 * var(--side)) 0; }
+.cover h1 { margin-top: 3.5rem; font-size: clamp(2.375rem, 11.5vw, 3.25rem); line-height: 1; text-wrap: balance; text-shadow: 0 calc(.1875rem * (1 - var(--gone, 0))) 0 var(--title-shadow); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; padding-bottom: .25rem; }
+.cover h1.long { font-size: clamp(1.75rem, 8vw, 2.25rem); }
 .band.add { background: var(--head-add); } .band.pay, .band.plus { background: var(--head-pay); } .band.even { background: var(--head-add); }
 .band.activity { background: var(--head-activity); } .band.group { background: var(--head-group); } .band.minus { background: var(--head-minus); }
 .band.tab { padding-bottom: 1.25rem; }
@@ -71,7 +88,7 @@ button, input, select { font: inherit; color: inherit; }
 .multi .standing strong { font-size: clamp(1.375rem, 6.4vw, 1.75rem); }
 .multi .standing strong.long { font-size: clamp(1.125rem, 5.4vw, 1.625rem); }
 .home .multi .standing strong { font-size: clamp(1.375rem, 6.4vw, 1.875rem); } .home .multi .standing strong.long { font-size: clamp(1.25rem, 5.8vw, 1.75rem); }
-.status { position: relative; margin-top: -4.5rem; padding: 1rem 1.125rem; box-shadow: 0 8px 24px rgb(60 15 45 / .18); }
+.status { position: relative; margin-top: -3.75rem; padding: 1rem 1.125rem; box-shadow: 0 8px 24px rgb(60 15 45 / .18); }
 .status.single { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
 .status .standings { flex: 1 1 auto; min-width: 0; }
 .single .standing strong { white-space: nowrap; } .single .standing strong.long { font-size: 1.625rem; }
@@ -82,6 +99,7 @@ button, input, select { font: inherit; color: inherit; }
 .status .line { min-height: 3.5rem; text-decoration: none; }
 .status li + li, .status .line + .line { border-top: 1px solid var(--line); }
 .status .line b { font-variant-numeric: tabular-nums; }
+.status li .grow > * { display: block; line-height: 1.3; }
 .notes { margin-top: -.25rem; padding: 0 .25rem; color: var(--soft); font-size: .9375rem; display: grid; gap: .25rem; }
 
 .tabbody { display: flex; flex-direction: column; gap: 1rem; padding-bottom: 1.5rem; }
@@ -130,8 +148,9 @@ form > .textbtn.danger { align-self: center; }
 .cards { display: grid; gap: .75rem; }
 /* Each group is a postcard: its picture, then who's in it and where you stand. */
 .postcard { display: block; text-decoration: none; transition: transform .12s; }
-.postcard .art { display: flex; align-items: flex-start; min-height: 9.5rem; padding: 1rem; color: #fff; }
-.postcard .art b { max-width: 60%; font-size: 1.75rem; line-height: 1; text-shadow: 0 .125rem 0 var(--title-shadow); overflow-wrap: anywhere; }
+.postcard .art { display: flow-root; padding: .875rem 1rem 0; color: #fff; --drop: 2.5rem; }
+.postcard .art::after { content: ""; display: block; min-height: 9.5rem; aspect-ratio: 560 / 222; margin: .25rem -1rem -2.5rem; }
+.postcard .art b { display: block; font-size: 1.875rem; line-height: 1; text-shadow: 0 .125rem 0 var(--title-shadow); overflow-wrap: anywhere; }
 .postcard .stackd { margin: 0; }
 .cards .side b { font-size: 1.125rem; }
 .row { display: flex; align-items: center; gap: .75rem; width: 100%; min-height: 4rem; padding: .625rem 1rem; text-align: left; text-decoration: none; background: none; border: 0; }
@@ -231,12 +250,12 @@ fieldset > .hint { margin-top: .625rem; }
 
 /* The big amount, white on the page's colour. */
 .amount { display: flex; flex-direction: column; align-items: center; gap: .125rem; padding: 0 0 .625rem; color: #fff; }
-.amount label { max-width: 100%; cursor: text; }
-.amount input:not([type=checkbox]) { width: 5em; max-width: 100%; min-height: 0; padding: 0 .1em; font: var(--display-weight) clamp(3.25rem, 17vw, 4.25rem)/1.15 var(--display); letter-spacing: -.02em; text-align: center; color: #fff; caret-color: var(--accent); background: none; border: 0; outline: 0; border-radius: 0; }
+.amount label { display: flex; align-items: baseline; justify-content: center; max-width: 100%; cursor: text; font: var(--display-weight) clamp(3.25rem, 17vw, 4.25rem)/1.15 var(--display); }
+.amount label.long { font-size: clamp(2.5rem, 13vw, 3.25rem); } .amount label.longest { font-size: clamp(1.75rem, 9vw, 2.25rem); }
+.sign { flex: none; font-size: .55em; margin-right: .12em; }
+.fit { display: grid; min-width: 0; } .fit > * { grid-area: 1 / 1; } .size { visibility: hidden; white-space: pre; padding-right: .12em; overflow: hidden; }
+.amount input:not([type=checkbox]) { width: 0; min-width: 100%; min-height: 0; padding: 0; font: inherit; color: #fff; caret-color: var(--accent); background: none; border: 0; outline: 0; border-radius: 0; }
 .amount input::placeholder { color: rgb(255 255 255 / .55); }
-@supports (field-sizing: content) {
-  .amount input:not([type=checkbox]) { width: auto; min-width: 2.2em; field-sizing: content; }
-}
 .currency { position: relative; display: flex; align-items: center; min-height: 2.75rem; padding: 0 .625rem 0 1rem; border-radius: 1.5rem; background: rgb(0 0 0 / .2); font-weight: 700; }
 .amount .counts { display: grid; justify-items: center; font: 500 .875rem/1.4 var(--round); }
 .amount .counts b { font-size: 1.375rem; font-weight: 700; line-height: 1.2; }
@@ -281,8 +300,7 @@ fieldset > .hint { margin-top: .625rem; }
 .welcome { justify-content: center; padding-bottom: 4rem; }
 .welcome h1 { font-size: 1.75rem; line-height: 1.1; letter-spacing: -.02em; }
 .welcome p { color: var(--soft); font-size: 1.0625rem; margin-bottom: .5rem; }
-.intro .cover { min-height: 25rem; }
-.intro .cover h1 { max-width: 80%; font-size: clamp(2.75rem, 13vw, 3.75rem); }
+.intro .cover h1 { font-size: clamp(2.75rem, 14vw, 4rem); }
 .intro > p { font-size: 1.125rem; padding: 0 .25rem; }
 .dock .btn + .btn { margin-top: .625rem; }
 
@@ -321,3 +339,13 @@ fieldset > .hint { margin-top: .625rem; }
 .k-taxi, .k-car, .k-fuel, .k-train, .k-boat, .k-plane { background: var(--travel); color: var(--travel-ink); }
 .k-bed, .k-sights, .k-tickets, .k-beach { background: var(--see); color: var(--see-ink); }
 .k-gift, .k-shopping, .k-phone, .k-pharmacy { background: var(--buy); color: var(--buy-ink); }
+
+/* Choosing how the group looks. */
+.looks { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+.look { position: relative; display: grid; gap: .375rem; text-align: center; }
+.look input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.look .art { height: 6rem; border-radius: 1rem; --picture: cover; }
+.look .who { font-size: .9375rem; color: var(--soft); }
+.look input:checked + .art { box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--brand); }
+.look input:checked ~ .who { color: var(--ink); font-weight: 700; }
+.look input:focus-visible + .art { outline: 3px solid var(--ink); outline-offset: 7px; }

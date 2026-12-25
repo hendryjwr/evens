@@ -49,11 +49,11 @@ export function records(g, kind) {
   return Object.values(g.records).filter((r) => r.kind === kind && !r.deleted);
 }
 
-export function createGroup(name, currency, me, others) {
+export function createGroup(name, currency, me, others, look) {
   const g = { id: randomId(18), format: FORMAT, me: null, since: 0, records: {}, pending: [] };
   groups.set(g.id, g);
   const add = (rec) => { g.records[rec.id] = { ...rec, t: Date.now() }; g.pending.push(rec.id); };
-  add({ id: 'meta', kind: 'group', name, currency });
+  add({ id: 'meta', kind: 'group', name, currency, look });
   g.me = randomId(9);
   add({ id: g.me, kind: 'member', name: me, joined: true });
   for (const other of others) add({ id: randomId(9), kind: 'member', ...other }); // { name, open? }
