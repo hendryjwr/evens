@@ -4,7 +4,7 @@ import { kindOf, PICTURES } from './kinds.js';
 import * as motion from './motion.js';
 import { todaysRate } from './rates.js';
 import { parseVenmo, venmoLinks } from './venmo.js';
-import { format, toInput, parseDecimal, computeSplit, balances, balancesByCurrency, countedEntries, convert, parseRate, settlements, digitsFor, suggestTitles } from './money.js';
+import { format, signOf, toInput, parseDecimal, computeSplit, balances, balancesByCurrency, countedEntries, convert, parseRate, settlements, digitsFor, suggestTitles } from './money.js';
 
 const app = document.getElementById('app');
 const toastEl = document.getElementById('toast');
@@ -278,9 +278,6 @@ function payerPicker(g, ids, value, name, label) {
 const CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'NZD', 'JPY', 'CHF', 'SEK', 'NOK', 'DKK', 'INR', 'SGD', 'HKD', 'MXN', 'BRL', 'ZAR', 'THB', 'KRW', 'CNY', 'PLN', 'CZK', 'IDR', 'PHP', 'MYR', 'VND', 'TRY', 'AED', 'ILS', 'COP'];
 const currencyNames = new Intl.DisplayNames(undefined, { type: 'currency' });
 const currencyName = (c) => currencyNames.of(c);
-
-// "MX$" for MXN, the same as in amounts elsewhere.
-const signOf = (c) => new Intl.NumberFormat(undefined, { style: 'currency', currency: c }).formatToParts(0).find((p) => p.type === 'currency').value;
 
 // The big amount box, with a currency menu that lists the group's own currencies first.
 function amountField(g, rec, onchange) {

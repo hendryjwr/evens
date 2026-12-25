@@ -4,7 +4,7 @@
 const KINDS = {
   taxi: 'taxi* uber* didi cab cabs lyft bolt cabify transfer transfers ride rides',
   fuel: 'petrol fuel gasoline gasolina gas diesel pemex',
-  car: 'car cars rental hire parking toll tolls estacionamiento caseta coche',
+  car: 'car cars van campervan rental parking toll tolls estacionamiento caseta coche',
   train: 'train trains bus buses metro tube subway tram autobus ado camion tren coach',
   boat: 'boat boats ferry sailing trajinera* kayak* cruise catamaran lancha',
   plane: 'flight* plane airport airline* aeropuerto vuelo* luggage baggage aeromexico volaris',

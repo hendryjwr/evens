@@ -181,6 +181,8 @@ test('pictures are guessed from whole words, in English and Spanish', async () =
     'Museo Frida Kahlo': 'sights', Farmacia: 'pharmacy', 'Bus to Oaxaca': 'train', Gin: 'drinks', Taxi: 'taxi', Cenote: 'beach',
     // not fooled by part of a word
     Carlos: 'other', Barbara: 'other', Ginger: 'other', Teamwork: 'other', '': 'other', '🎉': 'other' };
+  assert.equal(kindOf('Boat hire'), 'boat');
+  assert.equal(kindOf('Car hire'), 'car');
   for (const [title, kind] of Object.entries(want)) assert.equal(kindOf(title), kind, title);
   for (const kind of Object.values(want)) assert.ok(PICTURES[kind]);
 });
@@ -195,4 +197,13 @@ test('whole amounts are shown without cents, and nothing else changes', async ()
   assert.equal(digits(format(0, 'USD')), '0');
   assert.match(digits(format(6000, 'JPY')), /^6[.,]?000$/);
   assert.match(digits(format(-92800, 'MXN')), /^-928$/);
+});
+
+test('a plain $ always means US dollars', async () => {
+  const { format, signOf } = await import('../js/money.js');
+  assert.equal(signOf('USD'), '$');
+  assert.equal(signOf('MXN'), 'MX$');
+  for (const c of ['MXN', 'CAD', 'AUD', 'NZD', 'SGD', 'HKD', 'COP']) assert.notEqual(signOf(c), '$', c);
+  assert.ok(!format(1250, 'USD').includes('US'));
+  assert.ok(format(1250, 'MXN').includes('MX$'));
 });

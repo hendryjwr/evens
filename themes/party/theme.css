@@ -4,7 +4,6 @@
   --brand: #a3208a; --accent: #ffcf4a;
   --head-add: #4a1470; --head-pay: #0b6b78; --head-activity: #1f3f94; --head-group: #b02d5c; --head-minus: #b8321a;
   --title-shadow: #2c0647;
-  --flags: 1.75rem;
 }
 .art[data-look=party] { background: #4a1470 url(cover.svg) 50% calc(100% + var(--drop, 0rem)) / var(--picture) no-repeat; }
 [data-look=party] .flags { background: url(flags.svg) center top / auto 100% repeat-x; }

@@ -6,6 +6,5 @@
   --title-shadow: #17308f;
   --shadow: 0 1px 2px rgb(20 32 74 / .05), 0 8px 24px rgb(20 40 110 / .1);
   --eat: #ffe7a8; --eat-ink: #6f4300; --travel: #dbe5ff; --travel-ink: #1f4fc4; --see: #cdeeea; --see-ink: #08605a; --buy: #ffdcd5; --buy-ink: #a32a17;
-  --flags: 0rem;
 }
 .art[data-look=default] { background: #2447c9 url(cover.svg) 50% calc(100% + var(--drop, 0rem)) / var(--picture) no-repeat; }

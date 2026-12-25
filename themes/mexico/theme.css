@@ -6,7 +6,6 @@
   --title-shadow: #8c1450;
   --shadow: 0 1px 2px rgb(80 24 50 / .05), 0 8px 24px rgb(90 20 60 / .1);
   --eat: #ffe3a3; --eat-ink: #7a4300; --travel: #dbe5ff; --travel-ink: #1f4fc4; --see: #cfeee2; --see-ink: #08604d; --buy: #ffdbea; --buy-ink: #a80d5a;
-  --flags: 1.75rem;
 }
 .art[data-look=mexico] { background: #c4125f url(cover.svg) 50% calc(100% + var(--drop, 0rem)) / var(--picture) no-repeat; }
 [data-look=mexico] .flags { background: url(flags.svg) center top / auto 100% repeat-x; }

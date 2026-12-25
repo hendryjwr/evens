@@ -33,22 +33,25 @@ button, input, select { font: inherit; color: inherit; }
 /* The coloured top of every page: a picture on a group's first page, a plain colour elsewhere. */
 .cover, .band { position: relative; margin: calc(-1 * env(safe-area-inset-top)) calc(-1 * var(--side)) 0; padding: env(safe-area-inset-top) var(--side) 0; color: #fff; }
 .cover :focus-visible, .band :focus-visible { outline-color: #fff; }
-.flags { height: var(--flags); margin: 0 calc(-1 * var(--side)); }
+/* Hangs behind the buttons and takes no room, so pages line up in every look. Slimmer where a title is this high. */
+.flags { position: absolute; top: env(safe-area-inset-top); left: 0; right: 0; height: 1.75rem; pointer-events: none; }
+.band .flags { height: .9375rem; }
+.band > :not(.flags) { position: relative; }
 .bar { display: flex; align-items: center; gap: .25rem; min-height: 3.5rem; margin: 0 -.5rem; }
 .bar > :last-child:not(.iconbtn) { margin-right: .5rem; }
 .bar h1 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.5rem; line-height: 1.2; }
 /* Stays at the top. As the big title goes under it, it fills with colour and shows the title small and flat. */
 .topline {
   position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: .5rem; color: #fff;
-  height: calc(3.5rem + env(safe-area-inset-top)); margin: calc(var(--flags) - env(safe-area-inset-top)) calc(-1 * var(--side)) 0; padding: env(safe-area-inset-top) var(--side) 0;
+  height: calc(3.5rem + env(safe-area-inset-top)); margin: calc(-1 * env(safe-area-inset-top)) calc(-1 * var(--side)) 0; padding: env(safe-area-inset-top) var(--side) 0;
   background-color: color-mix(in srgb, var(--line-colour) calc(min(1, var(--gone, 0) * 4) * 100%), transparent);
   box-shadow: 0 .25rem 1rem rgb(40 10 30 / calc(var(--gone, 0) * .22));
 }
 .topline.cover-line { --line-colour: var(--head-add); } .topline.pay { --line-colour: var(--head-pay); } .topline.activity { --line-colour: var(--head-activity); } .topline.group { --line-colour: var(--head-group); }
-.topline .iconbtn { margin-left: -.5rem; background: rgb(0 0 0 / .28); }
+.topline .iconbtn { margin-left: -.5rem; background: rgb(0 0 0 / .5); }
 .topline .mini { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 1.3125rem/1.3 var(--display); opacity: clamp(0, var(--gone, 0) * 2.5 - 1.5, 1); transform: translateY(calc((1 - var(--gone, 0)) * 1.25rem)); }
 .topline :focus-visible { outline-color: #fff; }
-.topline + header { margin-top: calc(-4.5rem - env(safe-area-inset-top) - var(--flags)); }
+.topline + header { margin-top: calc(-4.5rem - env(safe-area-inset-top)); }
 .tab-line { pointer-events: none; }
 .gliding .topline .mini { opacity: 1; will-change: transform; overflow: visible; transform-origin: left center; text-shadow: 0 calc(.0875rem * (1 - var(--gone))) 0 var(--title-shadow); }
 .gliding .tab-line .mini { text-shadow: none; }
@@ -61,7 +64,7 @@ button, input, select { font: inherit; color: inherit; }
 .band.add { background: var(--head-add); } .band.pay, .band.plus { background: var(--head-pay); } .band.even { background: var(--head-add); }
 .band.activity { background: var(--head-activity); } .band.group { background: var(--head-group); } .band.minus { background: var(--head-minus); }
 .band.tab { padding-bottom: 1.25rem; }
-.band.tab .bar { margin: 0; padding-top: .75rem; }
+.band.tab .bar { margin: 0; padding-top: 1.25rem; }
 .band.tab h1 { white-space: normal; font-size: clamp(1.75rem, 8vw, 2.125rem); line-height: 1.1; }
 .band.tab p { margin-top: .125rem; }
 .band.home { padding-bottom: 1.5rem; }
