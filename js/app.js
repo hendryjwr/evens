@@ -255,17 +255,19 @@ function amountField(g, rec, onchange) {
     input.setAttribute('aria-label', `Amount in ${currencyName(select.value)}`);
     input.inputMode = digits() ? 'decimal' : 'numeric';
     input.placeholder = digits() ? '0.00' : '0';
-    // Say so when a conversion will change how this counts.
     const amount = parseDecimal(input.value, digits()) || 0;
-    const others = Object.values(store.getGroup(g.id).records).filter((r) => r.kind === 'conversion');
-    const [counted] = countedEntries([...others, { id: rec.id || '', kind: 'payment', amount, currency: select.value }], main);
-    note.textContent = counted.via.length ? `Counts as ${amount ? format(counted.amount, counted.currency) : counted.currency} · ${counted.via.map(rateText).join(', ')}` : '';
+    const now = counted({ kind: 'payment', amount });
+    note.replaceChildren(...(now.via.length ? [h('b', null, amount ? `≈ ${format(now.amount, now.currency)}` : `Counts in ${now.currency}`), h('span', null, now.via.map(rateText).join(', '))] : []));
   };
+  // How an entry with this amount will count once any conversion that covers new expenses is applied.
+  const counted = (entry) => countedEntries([...Object.values(store.getGroup(g.id).records).filter((r) => r.kind === 'conversion'),
+    { ...entry, id: rec.id || '', currency: select.value }], main)[0];
   show();
   return {
     el: h('div', { class: 'amount' }, h('span', { class: 'currency' }, code, icon(ICONS.down), select), h('label', null, input), note),
     input,
     currency: () => select.value,
+    counted,
     value: () => parseDecimal(input.value, digits()),
     problem: () => (input.value.trim() && !digits() ? `${currencyName(select.value)} amounts are whole numbers` : 'Enter an amount'),
     tag: () => (select.value === main ? {} : { currency: select.value }),
@@ -798,11 +800,14 @@ function expenseForm(g, rec) {
   function refresh() {
     const r = result();
     const currency = amount.currency();
-    for (const m of ids) cells[m].textContent = r.shares && total() ? format(r.shares[m] || 0, currency) : '';
+    // With a conversion on, each share is shown both ways.
+    const now = r.shares && total() ? amount.counted({ kind: 'expense', amount: total(), payer: g.me, shares: r.shares }) : null;
+    const both = (v, m) => `${format(v, currency)}${now.via.length ? ` ≈ ${format(now.shares[m] || 0, now.currency)}` : ''}`;
+    for (const m of ids) cells[m].textContent = !now ? '' : mode !== 'amount' ? both(r.shares[m] || 0, m).replace(' ≈', '\n≈') : now.via.length && r.shares[m] ? `≈ ${format(now.shares[m] || 0, now.currency)}` : '';
     const left = r.left && (mode === 'percent' ? `${Math.abs(r.left) / 100}%` : format(Math.abs(r.left), currency));
     status.textContent = !total() ? '' : r.error || (left ? `${left} ${r.left > 0 ? 'left to assign' : 'too much'}` : '');
-    const parts = Object.values(r.shares || {}).filter(Boolean);
-    each.textContent = mode !== 'equal' || !total() || !parts.length ? '' : `${parts.some((v) => v !== parts[0]) ? 'about ' : ''}${format(parts[0], currency)} each`;
+    const parts = Object.entries(r.shares || {}).filter(([, v]) => v);
+    each.textContent = mode !== 'equal' || !total() || !parts.length ? '' : `${parts.some(([, v]) => v !== parts[0][1]) ? 'about ' : ''}${now ? both(parts[0][1], parts[0][0]) : ''} each`;
     const paidBy = form?.elements.payer.value;
     after.replaceChildren(...(r.shares && total() && paidBy ? afterwards(g, { id, kind: 'expense', title: '', amount: total(), payer: paidBy, date: today(), mode, shares: r.shares, ...amount.tag() }) : []));
   }
@@ -822,7 +827,7 @@ function expenseForm(g, rec) {
         input.value = typed.shares[m] = String(Math.max(0, Math.round((Number(typed.shares[m].replace(',', '.')) || 0) + by)));
         refresh();
       } }, by > 0 ? '+' : '−');
-      return h('li', { class: 'line' }, avatar(g, m), h('span', { class: 'grow' }, h('b', null, nameOf(g, m)), mode !== 'amount' && cells[m]),
+      return h('li', { class: 'line' }, avatar(g, m), h('span', { class: 'grow' }, h('b', null, nameOf(g, m)), cells[m]),
         mode === 'shares' && step(-1), input, mode === 'percent' && h('span', { class: 'unit' }, '%'), mode === 'shares' && step(1));
     })));
     refresh();
