@@ -166,7 +166,7 @@ const ICONS = {
 };
 
 // How a group looks, for everyone in it. The first trip's group was made before there was a choice.
-const LOOKS = [['default', 'Default'], ['mexico', 'Mexico']];
+const LOOKS = [['default', 'Default'], ['city', 'City break'], ['beach', 'Beach'], ['ski', 'Ski trip'], ['camping', 'Camping'], ['road', 'Road trip'], ['home', 'Home'], ['party', 'Party'], ['mexico', 'Mexico']];
 function lookOf(g) {
   const look = metaOf(g).look ?? 'mexico';
   return LOOKS.some(([id]) => id === look) ? look : 'default';
@@ -424,12 +424,12 @@ function newGroup() {
   field('Group name', h('input', { name: 'name', maxlength: 80, required: true, autocomplete: 'off', placeholder: 'Lisbon trip' })),
   field('Main currency', h('select', { name: 'currency' }, CURRENCIES.map((c) => h('option', { value: c, selected: c === last }, `${c} · ${currencyName(c)}`))),
     'New expenses start in this. You can switch any of them to another currency.'),
-  lookPicker('default', (look) => { wear(look); tint(); }),
   field('Your name', h('input', { name: 'me', maxlength: 40, required: true, autocomplete: 'given-name' })),
   h('div', { class: 'counter', role: 'group', 'aria-label': 'How many people, including you' },
     h('span', { class: 'grow' }, h('b', null, 'How many people?'), h('small', null, 'Including you')), fewer, headcount, more),
   h('fieldset', null, h('legend', { class: 'label' }, 'Who else is in?'), others,
     h('p', { class: 'hint' }, 'Leave names blank if you like. Expenses split between everyone from the start, and friends pick their spot when they join.')),
+  lookPicker('default', (look) => { wear(look); tint(); }),
   h('div', { class: 'dock' }, h('button', { class: 'btn primary' }, 'Create group')));
 }
 
@@ -1215,7 +1215,6 @@ function settings(g) {
   const count = membersOf(g).length;
   return [tabHead('Group', `${count} ${count === 1 ? 'person' : 'people'}`, 'group', inviteButton(g)),
     field('Group name', nameInput(meta, 'Group name', 80)),
-    lookPicker(lookOf(g), (look) => { store.put(g.id, { ...store.getGroup(g.id).records.meta, look }); wear(look); tint(); }),
     h('h2', null, 'People'),
     h('ul', { class: 'stack' }, membersOf(g).map((m) => h('li', { class: 'inline' }, avatar(g, m.id, store.syncEnabled && !hasJoined(g, m)),
       h('div', { class: 'grow' }, nameInput(m, `Name of ${m.name}`, 40),
@@ -1246,6 +1245,7 @@ function settings(g) {
         toast(name ? 'Venmo saved' : 'Venmo removed');
       },
     }), 'So friends can pay you in a couple of taps. Anyone with a link to your groups can see it.'),
+    lookPicker(lookOf(g), (look) => { store.put(g.id, { ...store.getGroup(g.id).records.meta, look }); wear(look); tint(); }),
     h('h2', null, 'This group'),
     h('div', { class: 'stack' },
       store.syncEnabled && h('p', { class: 'hint' }, 'Anyone with the invite link can see and change this group, so only send it to people in it.'),

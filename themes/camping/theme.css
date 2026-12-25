@@ -1,0 +1,8 @@
+/* Camping: a tent and a fire under the trees. */
+[data-look=camping] {
+  --bg: #f4f8ef; --card: #fff; --ink: #17302a; --soft: #53675c; --line: #e3ebdb; --field: #81937d; --track: #e1ebd6;
+  --brand: #a8481a; --accent: #ffc84a;
+  --head-add: #12454a; --head-pay: #2d6a36; --head-activity: #4a3a6b; --head-group: #9c4a1c; --head-minus: #b8321a;
+  --title-shadow: #0a2d31;
+}
+.art[data-look=camping] { background: #12454a url(cover.svg) 50% calc(100% + var(--drop, 0rem)) / var(--picture) no-repeat; }

@@ -2,7 +2,7 @@
 const VERSION = 'dev';
 const CACHE = `evens-${VERSION}`;
 const FILES = ['./', 'index.html', 'styles.css', 'config.js', 'manifest.webmanifest',
-  'js/app.js', 'js/money.js', 'js/store.js', 'js/motion.js', 'js/rates.js', 'js/venmo.js', 'js/photos.js', 'js/kinds.js', 'icons/icon.svg', 'fonts/lilita-one.woff2', 'themes/default/theme.css', 'themes/default/cover.svg', 'themes/mexico/theme.css', 'themes/mexico/cover.svg', 'themes/mexico/flags.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+  'js/app.js', 'js/money.js', 'js/store.js', 'js/motion.js', 'js/rates.js', 'js/venmo.js', 'js/photos.js', 'js/kinds.js', 'icons/icon.svg', 'fonts/lilita-one.woff2', 'themes/default/theme.css', 'themes/default/cover.svg', 'themes/city/theme.css', 'themes/city/cover.svg', 'themes/beach/theme.css', 'themes/beach/cover.svg', 'themes/ski/theme.css', 'themes/ski/cover.svg', 'themes/camping/theme.css', 'themes/camping/cover.svg', 'themes/road/theme.css', 'themes/road/cover.svg', 'themes/home/theme.css', 'themes/home/cover.svg', 'themes/party/theme.css', 'themes/party/cover.svg', 'themes/party/flags.svg', 'themes/mexico/theme.css', 'themes/mexico/cover.svg', 'themes/mexico/flags.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();

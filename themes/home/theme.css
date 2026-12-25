@@ -1,0 +1,8 @@
+/* Home: a street of houses, for flatmates and bills. */
+[data-look=home] {
+  --bg: #faf6f3; --card: #fff; --ink: #2a2348; --soft: #665d7c; --line: #eee6e6; --field: #978ca6; --track: #ece6f3;
+  --brand: #54489f; --accent: #ffcd55;
+  --head-add: #54489f; --head-pay: #1f696b; --head-activity: #6d2a45; --head-group: #a8432c; --head-minus: #b8321a;
+  --title-shadow: #362c78;
+}
+.art[data-look=home] { background: #54489f url(cover.svg) 50% calc(100% + var(--drop, 0rem)) / var(--picture) no-repeat; }

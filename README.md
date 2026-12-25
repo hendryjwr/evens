@@ -45,7 +45,7 @@ Create a group, tap **Invite** and send the link. To install it, open the link, 
 
 A group has a look, chosen when it's made or later in the Group tab, and everyone in it sees the same one. Each look is
 a folder in [`themes/`](themes): a `theme.css` with the colours, a `cover.svg` picture, and optionally something to hang
-along the top (Mexico has paper flags). `default` is also used for pages that don't belong to a group.
+along the top (Mexico has paper flags, Party has lights). `default` is also used for pages that don't belong to a group.
 
 To add one: copy a folder, change the colours and the name in `data-look="…"`, and add it to `LOOKS` in `js/app.js`, the
 stylesheets in `index.html` and the `FILES` list in `sw.js`. Keep the top third of the picture plain sky: titles go

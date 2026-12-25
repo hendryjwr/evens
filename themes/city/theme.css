@@ -1,0 +1,8 @@
+/* City break: a skyline as the lights come on. */
+[data-look=city] {
+  --bg: #f5f6fc; --card: #fff; --ink: #17233f; --soft: #58617d; --line: #e4e7f3; --field: #868fab; --track: #e2e6f4;
+  --brand: #2f4fa8; --accent: #ffc65c;
+  --head-add: #1d3461; --head-pay: #0b6b5e; --head-activity: #5b3a78; --head-group: #b04a2b; --head-minus: #b8321a;
+  --title-shadow: #101f40;
+}
+.art[data-look=city] { background: #1d3461 url(cover.svg) 50% calc(100% + var(--drop, 0rem)) / var(--picture) no-repeat; }

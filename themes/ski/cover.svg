@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="340" viewBox="0 0 560 340">
+<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b629f"/><stop offset=".25" stop-color="#1b629f"/><stop offset=".85" stop-color="#c4e6f8"/></linearGradient></defs>
+<path fill="url(#s)" d="M0 0h560v340H0z"/>
+<path fill="#8fbfe2" d="M0 250l90-86 60 50 70-60 80 70 90-78 80 66 90-54v182H0z"/>
+<path fill="#5b97c9" d="M150 290l124-168 118 168z"/><path fill="#fff" d="M274 122l-52 70 22-8 16 18 18-22 18 20 14-18 20 12z"/>
+<path fill="#4884b8" d="M274 122l118 168h-70l-20-76z"/><path fill="#dcedf8" d="M274 122l56 72-20-12-14 18-12-30z"/>
+<path fill="#5b97c9" d="M350 290l96-126 114 140z"/><path fill="#fff" d="M446 164l-40 52 18-6 14 14 14-18 16 16 20-6z"/>
+<path fill="#eef7fd" d="M0 262c90-30 190-22 280 0s190 10 280-14v92H0z"/>
+<path stroke="#1d3f5c" stroke-width="2.500" d="M0 196l560-66"/>
+<path fill="none" stroke="#1d3f5c" stroke-width="3" d="M92 185v22M470 141v22"/><path fill="#d63a45" d="M74 207h36a5 5 0 0 1 5 5v18a7 7 0 0 1-7 7H76a7 7 0 0 1-7-7v-18a5 5 0 0 1 5-5zM452 163h36a5 5 0 0 1 5 5v18a7 7 0 0 1-7 7h-32a7 7 0 0 1-7-7v-18a5 5 0 0 1 5-5z"/><path fill="#cfe8f8" d="M76 213h14v12H76zM94 213h14v12H94zM454 169h14v12h-14zM472 169h14v12h-14z"/><path fill="#17604f" d="M40 226l12 20h-5l11 18h-6l12 20h-48l12-20h-6l11-18h-5z"/><path fill="#fff" d="M40 226l7 11.7l-5-2l-4 4l-5-2.4z"/><path fill="#1f7360" d="M150 232l10.2 17h-4.25l9.35 15.3h-5.1l10.2 17h-40.8l10.2-17h-5.1l9.35-15.3h-4.25z"/><path fill="#fff" d="M150 232l5.95 9.945l-4.25-1.7l-3.4 3.4l-4.25-2.04z"/><path fill="#17604f" d="M520 218l13.2 22h-5.5l12.1 19.8h-6.6l13.2 22h-52.8l13.2-22h-6.6l12.1-19.8h-5.5z"/><path fill="#fff" d="M520 218l7.7 12.87l-5.5-2.2l-4.4 4.4l-5.5-2.64z"/><path fill="#1f7360" d="M478 234l9.6 16h-4l8.8 14.4h-4.8l9.6 16h-38.4l9.6-16h-4.8l8.8-14.4h-4z"/><path fill="#fff" d="M478 234l5.6 9.36l-4-1.6l-3.2 3.2l-4-1.92z"/><path fill="#8a4a2a" d="M346 246h82v46h-82z"/><path fill="#6d3820" d="M346 258h82v4h-82zM346 274h82v4h-82z"/><path fill="#fff" d="M334 250l53-36 53 36-8 6-45-30-45 30z"/><path fill="#ffd25c" d="M358 262h16v16h-16zM400 262h16v16h-16z"/><path fill="#4a2413" d="M380 266h14v26h-14z"/>
+<path fill="none" stroke="#c3ddef" stroke-width="4" stroke-linecap="round" d="M196 300c30-14 50-4 76-18M206 308c30-14 50-4 76-18"/>
+</svg>

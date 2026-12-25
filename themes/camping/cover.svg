@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="340" viewBox="0 0 560 340">
+<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#12454a"/><stop offset=".25" stop-color="#12454a"/><stop offset=".85" stop-color="#5fae98"/></linearGradient></defs>
+<path fill="url(#s)" d="M0 0h560v340H0z"/>
+<circle cx="112" cy="168" r="38" fill="#fdf0c4"/><path fill="#e6d49c" d="M98 152a8 8 0 1 0 0 .1zM128 176a11 11 0 1 0 0 .1zM126 150a5 5 0 1 0 0 .1z"/>
+<path fill="#2b7a72" d="M0 246l70-60 70 44 96-76 90 70 70-46 84 56 80-52v158H0z"/>
+<path fill="#1c5f5b" d="M0 268c80-34 160-28 260-10s210 6 300-20v102H0z"/><path fill="#0d4342" d="M36 190l18 30h-7.5l16.5 27h-9l18 30h-72l18-30h-9l16.5-27h-7.5z"/><path fill="#0d4342" d="M92 214l13.8 23h-5.75l12.65 20.7h-6.9l13.8 23h-55.2l13.8-23h-6.9l12.65-20.7h-5.75z"/><path fill="#0d4342" d="M500 176l20.4 34h-8.5l18.7 30.6h-10.2l20.4 34h-81.6l20.4-34h-10.2l18.7-30.6h-8.5z"/><path fill="#0d4342" d="M448 206l15 25h-6.25l13.75 22.5h-7.5l15 25h-60l15-25h-7.5l13.75-22.5h-6.25z"/><path fill="#0d4342" d="M540 206l15.6 26h-6.5l14.3 23.4h-7.8l15.6 26h-62.4l15.6-26h-7.8l14.3-23.4h-6.5z"/><path fill="#3f8a4d" d="M0 284c120-20 400-22 560 0v56H0z"/>
+<path fill="#f0883a" d="M176 292l82-118 82 118z"/><path fill="#d0692a" d="M258 174l82 118h-46z"/><path fill="#ffd98a" d="M258 206l-34 86h68z"/><path fill="#7a3d1c" d="M258 206l-34 86h30z"/><path stroke="#fbe3b8" stroke-width="3" stroke-linecap="round" d="M258 174l-6-10M258 174l6-10M176 292l-18 6M340 292l18 6"/>
+<path fill="#ffb03a" d="M392 292c-18-14-10-30 0-40 2 8 6 10 8 14 2-10 0-18 6-26 14 16 26 36 8 52z"/><path fill="#fff0b0" d="M398 292c-8-8-4-16 2-22 6 8 14 14 6 22z"/>
+<path stroke="#6b3a1e" stroke-width="7" stroke-linecap="round" d="M380 298l44-10M380 288l44 10"/>
+</svg>

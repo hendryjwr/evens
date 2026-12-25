@@ -1,7 +1,7 @@
 /* Default: a bright bay. Also used for pages that don't belong to a group. */
 :root, [data-look=default] {
   --bg: #f3f7ff; --card: #fff; --ink: #14204a; --soft: #55608a; --line: #e3e9f8; --field: #8390b5; --track: #e1e9fb;
-  --brand: #d33a22; --accent: #ffcf4a; --plus: #08705a; --minus: #b8321a; --bar-plus: #0f9384; --bar-minus: #e4573c;
+  --brand: #cb351e; --accent: #ffcf4a; --plus: #08705a; --minus: #b8321a; --bar-plus: #0f9384; --bar-minus: #e4573c;
   --head-add: #2447c9; --head-pay: #0b6b78; --head-activity: #14204a; --head-group: #c4351f; --head-minus: #b8321a;
   --title-shadow: #17308f;
   --shadow: 0 1px 2px rgb(20 32 74 / .05), 0 8px 24px rgb(20 40 110 / .1);

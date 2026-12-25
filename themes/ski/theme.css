@@ -1,0 +1,8 @@
+/* Ski trip: fresh snow, a gondola and a warm cabin. */
+[data-look=ski] {
+  --bg: #f1f8fd; --card: #fff; --ink: #102c44; --soft: #4d677d; --line: #deebf4; --field: #7b94a7; --track: #dbeaf5;
+  --brand: #c02f3a; --accent: #ffcf4a;
+  --head-add: #1b629f; --head-pay: #17604f; --head-activity: #123a5c; --head-group: #7a4324; --head-minus: #b8321a;
+  --title-shadow: #104473;
+}
+.art[data-look=ski] { background: #1b629f url(cover.svg) 50% calc(100% + var(--drop, 0rem)) / var(--picture) no-repeat; }

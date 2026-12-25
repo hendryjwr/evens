@@ -1,0 +1,8 @@
+/* Beach: a parasol, a towel and a warm sea. */
+[data-look=beach] {
+  --bg: #fff9ec; --card: #fff; --ink: #12383f; --soft: #536b6b; --line: #f0e8d2; --field: #87968c; --track: #f5ebd0;
+  --brand: #c9362c; --accent: #ffcb47;
+  --head-add: #0b7483; --head-pay: #17694a; --head-activity: #2a5a94; --head-group: #b5482a; --head-minus: #b8321a;
+  --title-shadow: #075461;
+}
+.art[data-look=beach] { background: #0b7483 url(cover.svg) 50% calc(100% + var(--drop, 0rem)) / var(--picture) no-repeat; }

@@ -1,0 +1,8 @@
+/* Road trip: a packed van on a desert highway. */
+[data-look=road] {
+  --bg: #fff6ea; --card: #fff; --ink: #33201a; --soft: #735c50; --line: #f3e6d6; --field: #a08877; --track: #f7e6d1;
+  --brand: #a8431a; --accent: #ffc84f;
+  --head-add: #a8431a; --head-pay: #126a67; --head-activity: #4a3f52; --head-group: #7d5312; --head-minus: #9f2f24;
+  --title-shadow: #702807;
+}
+.art[data-look=road] { background: #a8431a url(cover.svg) 50% calc(100% + var(--drop, 0rem)) / var(--picture) no-repeat; }
